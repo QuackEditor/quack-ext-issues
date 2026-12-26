@@ -1,46 +1,25 @@
-# Quack extension template
+# Issues & Pull Requests
 
-Start a [Quack](https://github.com/QuackEditor/Quack) extension from here. The extension at the top of this repository counts words. Replace it with your own. `examples/` has more to learn from.
+A [Quack](https://github.com/QuackEditor/Quack) extension that lists issues and pull requests, shows their checks, checks them out and creates them. It works with GitHub, GitHub Enterprise and GitLab. It is not part of the Quack binaries.
 
-## Start
+Open the command palette, choose **Extensions: Install from Git** and enter `https://github.com/QuackEditor/quack-ext-issues.git`. Then choose **Issues & Pull Requests: Show Pull Requests**.
 
-1. Choose **Use this template** on GitHub and clone your new repository.
-2. Change `id`, `name` and `description` in `quack.json`. The `id` looks like `publisher.name`. Keep it once people use your extension.
-3. Install TypeScript with [bun](https://bun.sh): `bun install`
-4. In Quack, open the command palette, choose **Extensions: Load Folder** and pick the folder.
+- It reads the project's remotes and prefers `upstream`, then `origin`. **Choose Repository** picks another one. For a server that it doesn't know, it asks once what runs there.
+- Public projects on github.com and gitlab.com need no login. **Sign In** offers a login that `gh` or Git already has, or asks for a token.
+- An issue opens with all of its replies, each under its author. GitLab only shows replies after you sign in.
+- **Check Out** fetches into a branch named `pr/<number>` and never overwrites commits that only you have.
+- **Create Pull Request** offers Quack's push review first if the branch isn't up to date on the server. Quack then shows what it sends and as whom.
 
-Delete `examples/` and the `types:examples` script when you no longer need them, and put your own name in `LICENSE`.
+## Tokens
 
-## Check and test
-
-`quack-ext` comes with Quack.
-
-```sh
-quack-ext check .
-quack-ext test .
-```
-
-`check` builds the extension, compares it with `quack.json` and checks the types. `test` runs `src/*.test.ts` against a fake editor. `bun run types` only checks the types.
-
-`.quack/quack.d.ts` documents the whole API. After an update of Quack, run `quack-ext types .` to refresh it. `AGENTS.md` has the instructions for AI agents.
-
-## Examples
-
-Load the folder of an example to try it.
-
-| Example | Shows |
+| Service | What the token needs |
 |---|---|
-| [Sort Lines](examples/sort-lines/src/main.ts) | Changing a document as one undo step, giving way when the user types, setting the selection, saving, and suggesting a shortcut |
-| [Headings](examples/headings/src/main.ts) | A sidebar view that follows the current document and opens a place in it |
-| [npm Package](examples/npm-package/src/main.ts) | A prompt, an HTTP request and a page |
-| [TypeScript Check](examples/typescript-check/src/main.ts) | Saving, running a program that `quack.json` names and listing its errors in the Problems panel |
-| [Build](examples/build/src/main.ts) | The same with a command that the user types in, such as `make` or `./gradlew build` |
-| [Issues & Pull Requests](https://github.com/QuackEditor/quack-ext-issues) | In its own repository: accounts, Git and several services behind one interface |
+| GitHub, other people's public repositories | A classic token with `public_repo`. Fine-grained tokens can't open pull requests there. |
+| GitHub, your own repositories | A fine-grained token that can read Issues, Checks and Commit statuses, and write Pull requests |
+| GitLab | `read_api` to read, `api` to create merge requests |
 
-To start from an example, copy its `src` and `quack.json` to the top, and change `$schema` to `./.quack/manifest.schema.json`.
+## Add a service
 
-## Publish
+Write a file like [github.ts](src/providers/github.ts) that implements `Provider`, then add it to `services` in [repository.ts](src/repository.ts) and to `accounts` in [quack.json](quack.json). Test it with `quack-ext test .`.
 
-Push the repository and share its address. People install it with **Extensions: Install from Git** and get the latest commit of the default branch. Raise `version` in `quack.json` with each change.
-
-The types here can be newer than the Quack that you have. If `check` complains about something in `quack.json`, update Quack or run `quack-ext types .`.
+Not yet supported: merging, reviews and comments.
