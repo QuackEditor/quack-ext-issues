@@ -15,8 +15,8 @@ In the command palette, choose **Issues & Pull Requests: Show Issues** or **Issu
 <details>
 <summary>Preview an issue thread and pull request checks in a sample project</summary>
 
-<img src="assets/issue-replies.png" alt="Issue and replies in Quack">
-<img src="assets/pull-request-checks.png" alt="Pull request and build checks in Quack">
+<img width="1100" src="assets/issue-replies-2x.png" alt="Issue and replies in Quack">
+<img width="1100" src="assets/pull-request-checks-2x.png" alt="Pull request and build checks in Quack">
 
 </details>
 
