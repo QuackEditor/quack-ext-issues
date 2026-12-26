@@ -1,8 +1,24 @@
 # Issues & Pull Requests
 
-A [Quack](https://github.com/QuackEditor/Quack) extension that lists issues and pull requests, shows their checks, checks them out and creates them. It works with GitHub, GitHub Enterprise and GitLab. It is not part of the Quack binaries.
+Browse GitHub and GitLab issues, read replies and see which checks passed on a pull request in [Quack](https://github.com/QuackEditor/Quack). You can also check out a branch or open a pull request. GitHub Enterprise and self-managed GitLab are supported.
 
-Open the command palette, choose **Extensions: Install from Git** and enter `https://github.com/QuackEditor/quack-ext-issues.git`. Then choose **Issues & Pull Requests: Show Pull Requests**.
+## Install
+
+Open **Settings → Extensions → Discover**, search for **Issues & Pull Requests** and choose **Install**. Review the repository and permissions before confirming.
+
+You can also choose **Extensions: Install from Git** and enter `https://github.com/QuackEditor/quack-ext-issues.git`.
+
+## Use
+
+In the command palette, choose **Issues & Pull Requests: Show Issues** or **Issues & Pull Requests: Show Pull Requests**. Select a row to read it. Right-click a pull request to check it out.
+
+<details>
+<summary>Preview an issue thread and pull request checks in a sample project</summary>
+
+<img src="assets/issue-replies.png" alt="Issue and replies in Quack">
+<img src="assets/pull-request-checks.png" alt="Pull request and build checks in Quack">
+
+</details>
 
 - It reads the project's remotes and prefers `upstream`, then `origin`. **Choose Repository** picks another one. For a server that it doesn't know, it asks once what runs there.
 - Public projects on github.com and gitlab.com need no login. **Sign In** offers a login that `gh` or Git already has, or asks for a token.
