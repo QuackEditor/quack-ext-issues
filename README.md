@@ -4,7 +4,7 @@ Browse GitHub and GitLab issues, read replies and see which checks passed on a p
 
 ## Install
 
-Open **Settings → Extensions → Discover**, search for **Issues & Pull Requests** and choose **Install**. Review the repository and permissions before confirming.
+Open **Settings → Extensions**, search for **Issues & Pull Requests** and choose **Install**. Review the repository and permissions before confirming.
 
 You can also choose **Extensions: Install from Git** and enter `https://github.com/QuackEditor/quack-ext-issues.git`.
 
