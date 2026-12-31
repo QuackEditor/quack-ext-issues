@@ -11,7 +11,7 @@
   "screenshots": ["assets/issue-replies-2x.png", "assets/pull-request-checks-2x.png"],
   "api": 16,
   "webviews": {
-    "conversation": { "title": "Conversation", "entry": "dist/conversation.html" }
+    "conversation": { "title": "Conversation", "icon": "assets/conversation.png", "entry": "dist/conversation.html" }
   },
   "statusBar": {
     "failed": { "icon": "warning", "color": "red", "command": "conversation", "tooltip": "Failed checks on the selected request" },
