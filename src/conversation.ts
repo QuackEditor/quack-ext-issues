@@ -27,7 +27,7 @@ export async function clearConversation() {
   current = undefined
   await storage.project.remove("conversation")
   await ui.setStatusCounts({ failed: 0, running: 0 })
-  if (live) await live.postMessage({ reset: true, revision: ++revision })
+  if (live && !current) await Promise.all([live.setTitle(""), live.postMessage({ reset: true, revision: ++revision })])
 }
 
 async function post(view: WebView, s: Session, data: object) {
@@ -52,7 +52,10 @@ export async function show(ctx: CommandContext, r: Repository, target: Omit<Sele
     await storage.project.set("conversation", s.selection)
     const previous = live
     const view = await ctx.showWebView("conversation", { location })
-    if (previous === view) await load(ctx, view, s)
+    if (previous === view && current === s) {
+      await view.setTitle("")
+      await load(ctx, view, s)
+    }
     return true
   } catch (e) {
     if (e instanceof QuackError && e.code === "NotFound") {
@@ -80,11 +83,16 @@ async function load(ctx: CommandContext, view: WebView, s: Session) {
     s.key = key
     const draft = await storage.project.get<string>("draft:" + key)
     const meta = { selection: s.selection, user, key, draft, mark: pull ? r.provider.pullMark : "#" }
-    if (!number) return await post(view, s, meta)
+    if (current !== s) return
+    if (!number) {
+      await view.setTitle(pull ? "New " + r.provider.pullName : "New issue")
+      return await post(view, s, meta)
+    }
     const item = pull ? await r.provider.pull(number) : await r.provider.issue(number)
+    if (current !== s) return
     s.item = item
     s.avatars = new AvatarStore(r.service.account, r.provider.avatars, user)
-    await post(view, s, { ...meta, item })
+    await Promise.all([view.setTitle(meta.mark + item.number + " " + item.title), post(view, s, { ...meta, item })])
     await Promise.all([
       pull ? checks(ctx, view, s, r) : undefined,
       (async () => {

@@ -453,9 +453,11 @@ test("toggles closed GitLab issues and reads closed merge requests", async () =>
   assert.equal((await items("issues")).at(-1)?.color, "red")
   editor.respond("GET", lab + "/issues/6", { body: closed })
   await openItem("issues", "6")
+  assert.equal(page().title, "#6 Merge 6")
   assert.ok(JSON.stringify(packets()).includes('"state":"closed"'))
   editor.respond("GET", lab + "/merge_requests/6", { body: closed })
   await openItem("pulls", "6")
+  assert.equal(page().title, "!6 Merge 6")
   assert.ok(JSON.stringify(packets()).includes('"branch":"nest"'))
 })
 test("refuses to delete an updated branch and requires confirmation for a matching branch", async () => {
@@ -603,4 +605,21 @@ test("keeps self-managed GitLab avatars local even with public-looking paths", a
   assert.equal(await picture("ada"), "")
   assert.equal(await picture("rob"), "")
   assert.equal(editor.requests.length, count)
+})
+
+test("retitles the same conversation tab and clears the old title on a failed switch", async () => {
+  signed()
+  await run("newIssue")
+  const tab = page()
+  assert.equal(tab.title, "New issue")
+  const url = hub + "/pulls/345"
+  editor.respond("GET", url, { body: pull(345, { title: "fix: foo" }) })
+  await openItem("pulls", "345")
+  assert.equal(tab.title, "#345 fix: foo")
+  editor.respond("GET", url, { body: pull(345, { title: "fix: foo/bar" }) })
+  await act("refresh")
+  assert.equal(tab.title, "#345 fix: foo/bar")
+  editor.respond("GET", hub + "/issues/346", { status: 429 })
+  await openItem("issues", "346")
+  assert.equal(tab.title, "")
 })
