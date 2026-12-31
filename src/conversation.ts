@@ -1,6 +1,6 @@
 import { accounts, QuackError, storage, ui, views, webviews, type CommandContext, type WebView } from "quack"
 import { AvatarStore } from "./avatars"
-import { reason } from "./api"
+import { Paused, reason } from "./api"
 import { asPull, type Change, type Target, type Check, type WriteRequest } from "./provider"
 import { repository, signIn, type Repository } from "./repository"
 import { thread } from "./thread"
@@ -95,7 +95,7 @@ async function load(ctx: CommandContext, view: WebView, s: Session) {
     ])
   } catch (e) {
     if (ctx.signal.aborted) throw e
-    await post(view, s, { error: message(e) })
+    await post(view, s, { error: message(e), rateLimit: e instanceof Paused ? e.limit : undefined })
   }
 }
 async function checks(ctx: CommandContext, view: WebView, s: Session, r: Repository) {

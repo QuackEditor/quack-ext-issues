@@ -2,7 +2,7 @@ import { avatars } from "./avatars"
 import { marked } from "marked"
 import purify from "dompurify"
 import { icon, type Icon } from "./icons"
-import type { Change, Check, Reply, Target, Pull } from "../src/provider"
+import type { Change, Check, Reply, Target, Pull, RateLimit } from "../src/provider"
 
 declare const quack: { postMessage(m: unknown): void; onMessage(fn: (m: Packet) => void): void }
 type Packet = {
@@ -13,6 +13,7 @@ type Packet = {
   last?: boolean
   loading?: boolean
   error?: string
+  rateLimit?: RateLimit
   idle?: boolean
   done?: string
   visible?: boolean
@@ -433,6 +434,56 @@ function mergeTools(item: Pull) {
   return row
 }
 
+let retryTimer = 0
+let updateRetry: (() => void) | undefined
+
+function loadFailure(message: string, limit?: RateLimit) {
+  const box = el("section")
+  const description = el("div", "", "muted")
+  description.setAttribute("role", "alert")
+  const symbol = icon(limit ? "clock" : "alert")
+  symbol.classList.add("failure-icon")
+  const title = el("h1", limit ? "API rate limit reached" : "Couldn’t load conversation")
+  description.append(symbol, title)
+  const retry = button("", () => send("refresh"))
+  const label = el("span", "Retry")
+  retry.append(icon("sync"), label)
+  if (limit) {
+    const meta = el("div", "", "line")
+    meta.append(el("code", "HTTP " + limit.status), el("span", limit.server))
+    const hint = el("div")
+    description.append(meta, hint)
+    const at = new Date(limit.retryAt)
+    const time = [at.getHours(), at.getMinutes(), at.getSeconds()].map(n => String(n).padStart(2, "0")).join(":")
+    updateRetry = function tick() {
+      window.clearTimeout(retryTimer)
+      if (!visible) return
+      const now = new Date()
+      const left = limit.retryAt - now.getTime()
+      retry.disabled = left > 0
+      if (left <= 0) {
+        hint.textContent = "You can retry now."
+        label.textContent = "Retry"
+        return
+      }
+      const day = now.getDate() === at.getDate() ? "" : " tomorrow"
+      const text = "Try again" + day + " at " + time + "."
+      if (hint.textContent !== text) hint.textContent = text
+      // Only tick when the displayed unit changes, down to seconds in the last minute.
+      const unit = left > 60000 ? 60000 : 1000
+      const count = Math.ceil(left / unit)
+      label.textContent = "Retry in " + count + (unit === 60000 ? " min" : "s")
+      retryTimer = window.setTimeout(tick, left - (count - 1) * unit)
+    }
+    updateRetry()
+  } else {
+    description.append(el("div", message))
+  }
+  box.append(description, retry)
+  main.classList.add("load-failure")
+  main.replaceChildren(box)
+}
+
 function render() {
   const { item, selection: t, mark } = state
   if (!t) return
@@ -553,6 +604,7 @@ quack.onMessage(m => {
   if (m.visible !== undefined) {
     visible = m.visible
     pictures.setVisible(visible)
+    updateRetry?.()
     return
   }
   if (m.revision < state.revision) return
@@ -570,6 +622,11 @@ quack.onMessage(m => {
     }
     pieces.delete(id)
     m = JSON.parse(buffer)
+  }
+  if (m.reset || m.loading || m.selection || (m.error && !state.selection)) {
+    window.clearTimeout(retryTimer)
+    updateRetry = undefined
+    main.classList.remove("load-failure")
   }
   if (m.reset) {
     drafts.clear()
@@ -593,9 +650,9 @@ quack.onMessage(m => {
   } else if (m.error || m.idle || m.done) {
     busy = false
     main.inert = false
+    if (m.error && !state.selection) return loadFailure(m.error, m.rateLimit)
     notice.classList.toggle("error", !!m.error)
     notice.textContent = m.error ?? (m.done ? "Saved" : "")
-    if (m.error && !state.selection) main.append(button("Retry", () => send("refresh")))
     if (m.done === "new" || (m.done === "comment" && busyDraft)) {
       drafts.delete(state.key!)
       pendingDraft = ""

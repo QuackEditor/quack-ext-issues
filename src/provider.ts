@@ -56,6 +56,13 @@ export interface Page<T> {
   readonly more: boolean
 }
 
+export interface RateLimit {
+  readonly server: string
+  readonly status: number
+  /** Local retry deadline in milliseconds since 1970. */
+  readonly retryAt: number
+}
+
 export interface NewPull {
   readonly title: string
   readonly body: string

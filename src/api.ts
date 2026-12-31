@@ -1,5 +1,5 @@
 import { accounts, http, QuackError, type Login, type Response } from "quack"
-import type { Read } from "./provider"
+import type { RateLimit, Read } from "./provider"
 
 export interface Service {
   /** In "accounts" of quack.json. */
@@ -10,10 +10,14 @@ export interface Service {
   readonly root: string
 }
 
-export class Paused extends Error {}
+export class Paused extends Error {
+  constructor(readonly limit: RateLimit) {
+    super(`Rate limited until ${clock(limit.retryAt)} · ${limit.server} (HTTP ${limit.status})`)
+  }
+}
 
-/** Servers that asked us to wait, and until when. */
-const paused = new Map<string, number>()
+// Opening another issue during the wait must retain the original HTTP status.
+const paused = new Map<string, RateLimit>()
 
 const clock = (at: number): string => {
   const d = new Date(at)
@@ -61,8 +65,8 @@ export function reader(service: Service, signal: AbortSignal): Read {
     const user = await accounts.current(service.account)
     const server = user?.server ?? service.server
     if (server === "") throw new QuackError("SignedOut", "Sign in first")
-    const until = paused.get(server) ?? 0
-    if (Date.now() < until) throw new Paused(`${server} asks to wait until ${clock(until)}`)
+    const limit = paused.get(server)
+    if (limit && Date.now() < limit.retryAt) throw new Paused(limit)
 
     let url = `https://${server}${service.root}${path}`
     const options = { headers: { Accept: "application/json" }, signal, ...(user ? { account: service.account } : {}) }
@@ -75,8 +79,9 @@ export function reader(service: Service, signal: AbortSignal): Read {
     if (!res.ok) {
       const at = retryAt(res, Date.now())
       if (at !== undefined) {
-        paused.set(server, at)
-        throw new Paused(`${server} asks to wait until ${clock(at)}`)
+        const limit = { server, status: res.status, retryAt: at }
+        paused.set(server, limit)
+        throw new Paused(limit)
       }
       // Services hide private projects instead of refusing.
       if (!user && (res.status === 401 || res.status === 403 || res.status === 404)) throw new QuackError("SignedOut", "Sign in to see private projects")

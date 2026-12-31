@@ -150,7 +150,7 @@ test("waits when a limit is reached and keeps the rows", async () => {
   await labels("pulls")
   editor.respond("GET", list(1), { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 600) } })
   const rows = await labels("pulls")
-  assert.ok(rows[0]?.startsWith("api.github.com asks to wait until "), rows[0])
+  assert.ok(rows[0]?.startsWith("Rate limited until ") && rows[0].includes("api.github.com (HTTP 403)"), rows[0])
   assert.equal(rows.slice(1), ["Pull 1"])
   const count = editor.requests.length
   await labels("pulls")
@@ -282,6 +282,37 @@ const signed = () => {
   editor.setGit(status())
   editor.signIn("github", { name: "ada", server: "api.github.com" })
 }
+
+test("keeps the original rate limit when reopening a conversation during a pause", async () => {
+  editor.setGit(status())
+  const reset = Math.floor(Date.now() / 1000) + 600
+  editor.respond("GET", hub + "/issues/8", {
+    status: 403,
+    headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) },
+  })
+  await openItem("issues", "8")
+  const limit = { server: "api.github.com", status: 403, retryAt: reset * 1000 }
+  assert.equal(packets().at(-1)?.rateLimit, limit)
+  await openItem("pulls", "9")
+  assert.equal(packets().at(-1)?.rateLimit, limit)
+  assert.equal(editor.requests.length, 1)
+})
+
+test("sends the retry deadline for HTTP 429 and leaves permission errors alone", async () => {
+  signed()
+  const url = hub + "/issues/9"
+  editor.respond("GET", url, { status: 403, body: { message: "Access denied" } })
+  await openItem("issues", "9")
+  assert.equal(packets().at(-1)?.error, "Access denied")
+  assert.equal(packets().at(-1)?.rateLimit, undefined)
+  editor.respond("GET", url, { status: 429, headers: { "retry-after": "30" } })
+  const before = Date.now()
+  await openItem("issues", "9")
+  const limit = packets().at(-1)?.rateLimit as Record<string, Json>
+  assert.equal(limit.status, 429)
+  assert.equal(limit.server, "api.github.com")
+  assert.ok(typeof limit.retryAt === "number" && limit.retryAt >= before + 30000 && limit.retryAt <= Date.now() + 30000)
+})
 
 test("filters and reads a closed issue with comments in a tab", async () => {
   signed()
