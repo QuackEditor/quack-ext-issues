@@ -9,7 +9,7 @@ interface IssueData {
   state: string
   html_url: string
   created_at: string
-  labels: ({ name?: string } | string)[]
+  labels: ({ name?: string; color?: string } | string)[]
   pull_request?: { merged_at?: string }
   draft?: boolean
   comments?: number
@@ -53,6 +53,7 @@ const issue = (v: IssueData): Issue => ({
   link: v.html_url,
   created: Date.parse(v.created_at),
   labels: v.labels.map(l => (typeof l === "string" ? l : (l.name ?? ""))),
+  labelColors: v.labels.map(l => typeof l === "string" ? undefined : l.color),
   reactions: v.reactions,
   assignees: v.assignees?.map(u => u.login),
   milestone: v.milestone?.title,

@@ -17,6 +17,7 @@ export interface Issue {
   /** In milliseconds since 1970. */
   readonly created: number
   readonly labels: readonly string[]
+  readonly labelColors?: readonly (string | undefined)[]
   /** How many replies the service counts. */
   readonly replies: number
 }

@@ -1,6 +1,7 @@
 import { marked } from "marked"
 import purify from "dompurify"
-import type { Change, Check, Reply, Target } from "../src/provider"
+import { icon, type Icon } from "./icons"
+import type { Change, Check, Reply, Target, Pull } from "../src/provider"
 
 declare const quack: { postMessage(m: unknown): void; onMessage(fn: (m: Packet) => void): void }
 type Packet = {
@@ -139,18 +140,59 @@ function input(label: string, value = "") {
   field.value = value
   return field
 }
+function iconButton(name: Icon, label: string, fn: () => void) {
+  const control = button("", fn, "icon-button")
+  control.title = label
+  control.setAttribute("aria-label", label)
+  control.append(icon(name))
+  return control
+}
+
+function avatar(name: string) {
+  const node = el("span", Array.from(name)[0]?.toUpperCase() ?? "", "avatar")
+  node.setAttribute("aria-hidden", "true")
+  let hash = 0
+  for (const c of name) hash = (hash * 31 + c.charCodeAt(0)) >>> 0
+  node.style.backgroundColor = ["#8250df", "#0969da", "#bc4c00", "#0e766e", "#a83b71", "#5765b9"][hash % 6]
+  if (!name) node.append(icon("person"))
+  return node
+}
+
+function timestamp(created: number) {
+  const date = new Date(created)
+  const minutes = Math.floor((Date.now() - created) / 60000)
+  const ago = (n: number, unit: string) => n + " " + unit + (n === 1 ? "" : "s") + " ago"
+  const text =
+    minutes < 1
+      ? "just now"
+      : minutes < 60
+        ? ago(minutes, "minute")
+        : minutes < 1440
+          ? ago(Math.floor(minutes / 60), "hour")
+          : minutes < 10080
+            ? ago(Math.floor(minutes / 1440), "day")
+            : "on " + date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+  const time = el("time", text)
+  time.title = date.toLocaleString()
+  return time
+}
+
+function requestName() {
+  return state.mark === "!" ? "merge request" : "pull request"
+}
+
 function compose(mode: "new" | "comment" | "edit", source?: Target | Reply) {
   const t = state.selection!
-  const form = el("form")
+  const form = el("form", "", "compose")
   const title = input("Title", source && "title" in source ? source.title : t.title)
   const base = input("Target branch", t.base)
   const draftPR = el("input")
   draftPR.type = "checkbox"
   const body = el("textarea")
-  body.placeholder = mode === "comment" ? "Leave a comment…" : "Description (Markdown)"
+  body.placeholder = mode === "comment" ? "Leave a comment…" : "Add a description…"
+  body.setAttribute("aria-label", mode === "comment" ? "Comment" : "Description")
   body.value = source?.body ?? ""
-  const saveable = !source
-  if (saveable && draft) {
+  if (!source && draft) {
     try {
       const fields = JSON.parse(draft)
       body.value = fields.body
@@ -159,38 +201,58 @@ function compose(mode: "new" | "comment" | "edit", source?: Target | Reply) {
       draftPR.checked = fields.draft
     } catch {}
   }
-  if (mode !== "comment") form.append(title)
+  if (mode === "new" && t.pull) {
+    const branches = el("div", "", "line branches")
+    branches.append(icon("git-branch"), "Base", base, icon("arrow-left"), el("code", t.from + ":" + t.branch, "branch"))
+    form.append(branches)
+  }
+  if (mode !== "comment") {
+    title.className = "title-input"
+    form.append(title)
+  }
+  const editor = el("div", "", "editor")
+  const tabs = el("div", "", "editor-tabs")
+  const preview = el("div", "", "preview")
+  const write = button("Write", () => select(false))
+  const read = button("Preview", () => select(true))
+  function select(show: boolean) {
+    preview.hidden = !show
+    body.hidden = show
+    write.setAttribute("aria-pressed", String(!show))
+    read.setAttribute("aria-pressed", String(show))
+    if (show) preview.replaceChildren(markdown(body.value || "*Nothing to preview.*"))
+  }
+  select(false)
+  const hint = icon("markdown")
+  hint.title = "Markdown supported"
+  tabs.append(write, read, hint)
+  editor.append(tabs, body, preview)
+  const controls = el("div", "", "line controls")
   if (mode === "new" && t.pull) {
     const label = el("label")
-    label.append(draftPR, " Draft")
-    form.append(el("small", t.from + " · " + t.branch + " →"), base, label)
+    label.append(draftPR, " Create as draft")
+    controls.append(label)
   }
-  const preview = el("div")
-  preview.hidden = true
-  form.append(body, preview)
-  const controls = el("div", "", "line")
-  controls.append(
-    button("Preview", () => {
-      preview.hidden = !preview.hidden
-      body.hidden = !preview.hidden
-      preview.replaceChildren(markdown(body.value || "*Nothing to preview.*"))
-      controls.firstElementChild!.textContent = preview.hidden ? "Preview" : "Write"
-    }),
-  )
   if (source) controls.append(button("Cancel", () => form.remove()))
+  else if (state.item && state.item.state !== "merged") {
+    const open = state.item.state === "open"
+    const toggle = button(open ? "Close" : "Reopen", () => submit({ kind: open ? "close" : "reopen" }))
+    toggle.prepend(icon(open ? (t.pull ? "git-pull-request-closed" : "issue-closed") : "issue-reopened"))
+    controls.append(toggle)
+  }
   const action = el(
     "button",
-    mode === "new" ? (t.pull ? "Create request" : "Create issue") : source ? "Save changes" : "Comment",
+    mode === "new" ? (t.pull ? "Create " + requestName() : "Create issue") : source ? "Save changes" : "Comment",
     "primary",
   )
   controls.append(action)
-  form.append(controls)
+  form.append(editor, controls)
   form.onsubmit = e => {
     e.preventDefault()
     if (mode === "comment") submit({ kind: mode, body: body.value, id: source && "id" in source ? source.id : undefined })
     else submit({ kind: mode, body: body.value, title: title.value.trim(), base: base.value, draft: draftPR.checked })
   }
-  if (saveable)
+  if (!source)
     form.oninput = () => {
       draft = JSON.stringify({ body: body.value, title: title.value, base: base.value, draft: draftPR.checked })
       drafts.set(state.key!, draft)
@@ -204,135 +266,280 @@ function compose(mode: "new" | "comment" | "edit", source?: Target | Reply) {
 function save() {
   if (pendingDraft && send("draft", { key: state.key, draft: pendingDraft })) pendingDraft = ""
 }
+
 const emoji: Record<string, string> = { "+1": "👍", "-1": "👎", laugh: "😄", hooray: "🎉", heart: "❤️", rocket: "🚀", eyes: "👀" }
+function reactions(c: Reply | Target) {
+  const row = el("div", "", "line reactions")
+  const tray = el("div", "", "line picker")
+  tray.hidden = true
+  const toggle = iconButton("smiley", "Add reaction", () => {
+    tray.hidden = !tray.hidden
+    toggle.setAttribute("aria-expanded", String(!tray.hidden))
+  })
+  toggle.setAttribute("aria-expanded", "false")
+  row.append(toggle)
+  for (const [name, glyph] of Object.entries(emoji)) {
+    const react = () => {
+      if (!tray.hidden) toggle.click()
+      submit({ kind: "react", id: "id" in c ? c.id : undefined, value: name })
+    }
+    const choice = button(glyph, react)
+    choice.title = name
+    tray.append(choice)
+    const count = c.reactions?.[name]
+    if (count) row.append(button(glyph + " " + count, react, "reaction"))
+  }
+  row.append(tray)
+  return row
+}
+
 function entry(c: Reply | Target) {
-  const box = el("article"),
-    line = el("div", "", "line")
   const root = "number" in c
-  line.append(
-    el("span", c.author.slice(0, 1).toUpperCase(), "avatar"),
-    el("strong", c.author),
-    el("time", new Date(c.created).toLocaleString()),
-  )
-  if (!root && c.role) line.append(el("small", c.role))
-  const tools = el("div", "", "line")
+  const box = el("article", "", "timeline-item")
+  const card = el("div", "", "comment")
+  const head = el("div", "", "comment-head")
+  const info = el("div", "", "byline")
+  info.append(el("strong", c.author), " commented ", timestamp(c.created))
+  head.append(info)
+  const role = root ? "" : c.role || (c.author === state.item?.author ? "Author" : "")
+  if (role) head.append(el("span", role, "role"))
+  card.append(head, markdown(c.body || "*No description.*"))
   if (root || c.id) {
-    tools.append(
-      button("Edit", () => {
-        box.querySelector("form")?.remove()
+    head.append(
+      iconButton("pencil", "Edit", () => {
+        card.querySelector("form")?.remove()
         const form = compose(root ? "edit" : "comment", c)
-        box.append(form)
+        card.append(form)
         form.querySelector("textarea")!.focus()
       }),
     )
-    const react = (value: string) => submit({ kind: "react", id: root ? undefined : c.id, value })
-    const select = el("select")
-    select.setAttribute("aria-label", "React")
-    select.add(new Option("React…", ""))
-    for (const [name, icon] of Object.entries(emoji)) {
-      select.add(new Option(icon, name))
-      const count = c.reactions?.[name]
-      if (count) tools.append(button(icon + " " + count, () => react(name)))
-    }
-    select.onchange = () => {
-      if (select.value) react(select.value)
-      select.value = ""
-    }
-    tools.append(select)
+    card.append(reactions(c))
   }
-  box.append(line, markdown(c.body || "*No description.*"), tools)
+  box.append(avatar(c.author), card)
   return box
 }
+
+function labelChip(name: string, color?: string) {
+  const chip = el("span", name, "label")
+  if (color && /^[0-9a-f]{6}$/i.test(color)) chip.style.setProperty("--label", "#" + color)
+  return chip
+}
+
 function manage(item: Target) {
-  const panel = el("details")
-  panel.append(el("summary", "Labels, assignees and milestone"))
-  for (const [kind, label, value] of [
-    ["labels", "Labels (comma separated)", item.labels.join(", ")],
-    ["assignees", "Assignees (usernames)", item.assignees?.join(", ") ?? ""],
-    ["milestone", "Milestone number", String(item.milestoneId ?? "")],
+  const panel = el("aside")
+  const compact = button(
+    "Details",
+    () => {
+      const expanded = panel.classList.toggle("expanded")
+      compact.setAttribute("aria-expanded", String(expanded))
+    },
+    "details-toggle",
+  )
+  compact.append(icon("chevron-down"))
+  compact.setAttribute("aria-expanded", "false")
+  const summary = el("div", "", "line summary")
+  for (const [i, name] of item.labels.entries()) summary.append(labelChip(name, item.labelColors?.[i]))
+  summary.append(compact)
+  panel.append(summary)
+  const groups = el("div", "", "groups")
+  panel.append(groups)
+  for (const [kind, title, label, value] of [
+    ["assignees", "Assignees", "Usernames, comma separated", item.assignees?.join(", ") ?? ""],
+    ["labels", "Labels", "Labels, comma separated", item.labels.join(", ")],
+    ["milestone", "Milestone", "Milestone number", String(item.milestoneId ?? "")],
   ] as const) {
-    const row = el("footer"),
-      field = input(label, value)
-    row.append(
-      el("small", label),
-      field,
-      button("Save", () => submit({ kind, value: field.value.trim() })),
+    const group = el("section", "", "group")
+    const field = input(label, value)
+    const edit = el("div", "", "fields")
+    const toggle = button(
+      title,
+      () => {
+        edit.hidden = !edit.hidden
+        toggle.setAttribute("aria-expanded", String(!edit.hidden))
+        if (!edit.hidden) field.focus()
+      },
+      "group-title",
     )
-    panel.append(row)
+    toggle.append(icon("gear"))
+    toggle.title = "Edit " + title.toLowerCase()
+    toggle.setAttribute("aria-expanded", "false")
+    group.append(toggle)
+    if (kind === "assignees") {
+      for (const name of item.assignees ?? []) {
+        const person = el("div", "", "line person")
+        person.append(avatar(name), el("strong", name))
+        group.append(person)
+      }
+    } else if (kind === "labels" && value) {
+      const labels = el("div", "", "line labels")
+      for (const [i, name] of item.labels.entries()) labels.append(labelChip(name, item.labelColors?.[i]))
+      group.append(labels)
+    } else if (kind === "milestone" && item.milestone) {
+      const milestone = el("div", "", "line")
+      milestone.append(icon("milestone"), item.milestone)
+      group.append(milestone)
+    }
+    if (!value) group.append(el("span", kind === "assignees" ? "No one assigned" : kind === "milestone" ? "No milestone" : "None", "muted"))
+    edit.append(
+      field,
+      button("Save", () => submit({ kind, value: field.value.trim() }), "primary"),
+    )
+    edit.hidden = true
+    group.append(edit)
+    groups.append(group)
   }
   return panel
 }
+
+function stateBadge(item: Target) {
+  const pull = "branch" in item
+  const status = pull && item.state === "open" && item.draft ? "draft" : item.state
+  const symbol: Icon =
+    status === "merged"
+      ? "git-merge"
+      : status === "draft"
+        ? "git-pull-request-draft"
+        : status === "open"
+          ? pull
+            ? "git-pull-request"
+            : "issue-opened"
+          : pull
+            ? "git-pull-request-closed"
+            : "issue-closed"
+  const pill = el("span", status[0].toUpperCase() + status.slice(1), "state " + status)
+  pill.prepend(icon(symbol))
+  return pill
+}
+
+function mergeTools(item: Pull) {
+  const row = el("div", "", "line merge-tools")
+  if (item.state === "merged") {
+    row.append(icon("git-merge"), el("strong", state.mark === "!" ? "Merge request merged" : "Pull request merged"))
+    if (item.localBranch && item.branch !== item.base) row.append(button("Delete remote branch", () => submit({ kind: "deleteBranch" })))
+  } else if (item.state === "open" && !item.draft) {
+    const merge = button(state.mark === "!" ? "Merge" : "Merge pull request", () => submit({ kind: "merge" }), "primary")
+    merge.prepend(icon("git-merge"))
+    row.append(
+      merge,
+      button("Enable auto-merge", () => submit({ kind: "auto" })),
+    )
+  }
+  return row
+}
+
 function render() {
   const { item, selection: t, mark } = state
   if (!t) return
-  const header = el("header", t.repo + (item ? "  " + mark + item.number : ""))
-  notice = el("div", "", "error")
+  const header = el("header")
+  const repo = el("div", "", "repo")
+  const segments = t.repo.split("/")
+  const name = segments.pop()!
+  if (segments.length > 1) segments.shift()
+  repo.title = t.repo
+  const path = el("span")
+  if (segments.length) path.append(segments.join(" / "), el("span", " / ", "muted"))
+  path.append(el("strong", name))
+  repo.append(icon("repo"), path)
+  header.append(repo)
+  notice = el("div")
   notice.id = "notice"
+  notice.setAttribute("role", "status")
   main.replaceChildren(notice, header)
   if (!item) {
-    main.append(el("h1", t.pull ? "New pull request" : "New issue"), compose("new"))
+    main.append(el("h1", t.pull ? "New " + requestName() : "New issue"), compose("new"))
     return
   }
   const actions = el("div", "", "line")
+  const browser = link("", item.link)
+  browser.title = "Open in browser"
+  browser.setAttribute("aria-label", browser.title)
+  browser.className = "button"
+  browser.append(icon("link-external"), el("span", "Open in browser", "external-label"))
   actions.append(
-    link("Open in browser", item.link),
-    button("Refresh", () => {
+    iconButton("sync", "Refresh", () => {
       save()
       send("refresh")
     }),
+    browser,
   )
   header.append(actions)
-  const info = el("div", "", "line")
-  info.append(el("span", item.state, "badge " + item.state))
-  if ("branch" in item) info.append(el("small", (item.draft ? "Draft · " : "") + item.branch + " → " + item.base))
-  for (const label of item.labels) info.append(el("span", label, "badge"))
-  if (item.assignees?.length) info.append(el("small", item.assignees.map(n => "@" + n).join(" ")))
-  if (item.milestone) info.append(el("small", "Milestone · " + item.milestone))
-  main.append(el("h1", item.title), info, manage(item))
-  const tools = el("footer")
-  if (item.state !== "merged")
-    tools.append(button(item.state === "open" ? "Close" : "Reopen", () => submit({ kind: item.state === "open" ? "close" : "reopen" })))
+  const title = el("h1", item.title + " ")
+  title.append(el("span", (mark ?? "#") + item.number, "number"))
+  const info = el("div", "", "line info")
+  info.append(stateBadge(item))
+  const who = el("div", "", "byline")
+  who.append(el("strong", item.author), " opened this ", timestamp(item.created))
+  info.append(who)
   if ("branch" in item) {
-    tools.append(button("Check out", () => send("checkout")))
-    if (item.state === "open" && !item.draft)
-      tools.append(
-        button("Merge", () => submit({ kind: "merge" }), "primary"),
-        button("Enable auto-merge", () => submit({ kind: "auto" })),
-      )
-    if (item.state === "merged" && item.localBranch && item.branch !== item.base)
-      tools.append(button("Delete remote branch", () => submit({ kind: "deleteBranch" })))
+    const branches = el("div", "", "line refs")
+    branches.append(el("code", item.base, "branch"), icon("arrow-left"), el("code", item.branch, "branch"))
+    info.append(branches)
+    const checkout = button("Check out", () => send("checkout"), "checkout")
+    checkout.prepend(icon("git-branch"))
+    actions.prepend(checkout)
   }
-  const nav = el("nav"),
-    discussion = el("section")
-  comments = el("section", "Loading replies…")
-  discussion.append(entry(item), comments, compose("comment"))
-  checks = el("section", "Loading checks…")
-  const select = (name: string) => {
-    tab = name
-    discussion.hidden = tab !== "Conversation"
-    checks.hidden = !discussion.hidden
-    talk.className = discussion.hidden ? "" : "active"
-    checkButton.className = checks.hidden ? "" : "active"
+  main.append(title, info)
+  const content = el("div", "", "content")
+  const thread = el("div", "", "thread")
+  const discussion = el("section", "", "discussion")
+  const timeline = el("div", "", "timeline")
+  comments = el("section", "Loading replies…", "replies")
+  timeline.append(entry(item), comments)
+  discussion.append(timeline)
+  if ("branch" in item) discussion.append(mergeTools(item))
+  const reply = el("div", "", "timeline-item reply")
+  const form = compose("comment")
+  form.prepend(el("h3", "Add a comment"))
+  reply.append(avatar(state.user || ""), form)
+  discussion.append(reply)
+  checks = el("section", "Loading checks…", "checks")
+  if (t.pull) {
+    const nav = el("nav")
+    const select = (name: string) => {
+      tab = name
+      discussion.hidden = tab !== "Conversation"
+      checks.hidden = !discussion.hidden
+      talk.setAttribute("aria-pressed", String(!discussion.hidden))
+      checkButton.setAttribute("aria-pressed", String(!checks.hidden))
+    }
+    const talk = button("Conversation", () => select("Conversation"))
+    talk.prepend(icon("comment-discussion"))
+    checkButton = button("Checks", () => select("Checks"))
+    checkButton.prepend(icon("check-circle"))
+    nav.append(talk, checkButton)
+    select(tab)
+    main.append(nav)
+  } else {
+    checks.hidden = true
+    content.classList.add("issue")
   }
-  const talk = button("Conversation", () => select("Conversation"))
-  checkButton = button("Checks", () => select("Checks"))
-  nav.append(talk)
-  if (t.pull) nav.append(checkButton)
-  select(t.pull ? tab : "Conversation")
-  main.append(tools, nav, discussion, checks)
+  thread.append(discussion, checks)
+  content.append(manage(item), thread)
+  main.append(content)
 }
+
+const checkIcons = { passed: "check-circle-fill", failed: "x-circle-fill", running: "clock", skipped: "circle-slash" } as const
 function updateChecks(list: Check[], problem?: string) {
   const failed = list.filter(c => c.state === "failed").length
   const running = list.filter(c => c.state === "running").length
-  checkButton.textContent = "Checks · " + (failed ? failed + " failed" : running ? running + " running" : list.length)
-  checks.replaceChildren(
-    el("p", problem || (!list.length ? "No checks." : list.length + " checks · " + failed + " failed · " + running + " running")),
-    button("Refresh checks", () => send("checks")),
+  const passed = list.filter(c => c.state === "passed").length
+  const status = failed ? "failed" : running ? "running" : passed ? "passed" : "skipped"
+  const symbol = icon(checkIcons[status])
+  symbol.classList.add(status)
+  checkButton.replaceChildren(symbol, "Checks", el("span", String(list.length), "count"))
+  const summary = el("div", "", "line checks-head")
+  summary.append(
+    el(
+      "strong",
+      problem || (!list.length ? "No checks" : failed ? failed + " failed" : running ? running + " running" : passed + " passed"),
+    ),
+    iconButton("sync", "Refresh checks", () => send("checks")),
   )
+  checks.replaceChildren(summary)
   const order = ["failed", "running", "passed", "skipped"]
   for (const c of list.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state))) {
-    const row = el("div", "", "check")
-    row.append(c.link ? link(c.name, c.link) : el("span", c.name), el("span", c.state, c.state))
+    const row = el("div", "", "line check " + c.state)
+    row.append(icon(checkIcons[c.state]), c.link ? link(c.name, c.link) : el("span", c.name), el("small", c.state))
     checks.append(row)
   }
 }
@@ -374,6 +581,7 @@ quack.onMessage(m => {
   } else if (m.error || m.idle || m.done) {
     busy = false
     main.inert = false
+    notice.classList.toggle("error", !!m.error)
     notice.textContent = m.error ?? (m.done ? "Saved" : "")
     if (m.error && !state.selection) main.append(button("Retry", () => send("refresh")))
     if (m.done === "new" || (m.done === "comment" && busyDraft)) {

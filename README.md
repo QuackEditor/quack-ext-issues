@@ -21,7 +21,7 @@ Click the magnifying glass to pick **Open**, **Closed**, **Merged** (requests on
 ### Discuss and manage
 
 - Click **+** in a list to create an issue or pull request. Write multiline Markdown and use **Preview** before submitting. Quack saves new posts and reply drafts in project storage.
-- Reply, edit text, add reactions, close or reopen an item. Expand **Labels, assignees and milestone** to replace a list or set a milestone. Use a GitHub milestone number or GitLab milestone ID. Clear a field and save to remove its values.
+- Reply, edit text, add reactions, close or reopen an item. Click the gear by **Assignees**, **Labels** or **Milestone** to edit it. In a narrow view, open **Details** first. Use a GitHub milestone number or GitLab milestone ID. Clear a field and save to remove its values.
 - Quack asks before sending each change. The service decides which actions your account may perform. Very long threads link to the remaining replies in the browser. The WebView uses initials and omits remote images.
 
 ### Choose a repository
@@ -60,6 +60,6 @@ Write a file like [github.ts](src/providers/github.ts) that implements `Provider
 
 ## Development
 
-Run `bun install --frozen-lockfile` and `bun run build` after editing `web/`. Commit the generated standalone `dist/conversation.html` with its TypeScript source. The build bundles [Marked](dist/licenses/marked.txt) and [DOMPurify](dist/licenses/dompurify.txt). Run `quack-ext check . --json` and `quack-ext test . --json` before committing.
+Run `bun install --frozen-lockfile` and `bun run build` after editing `web/`. Commit the generated standalone `dist/conversation.html` with its TypeScript source. The build bundles [Marked](dist/licenses/marked.txt), [DOMPurify](dist/licenses/dompurify.txt) and [Octicons](dist/licenses/octicons.txt). Run `quack-ext check . --json` and `quack-ext test . --json` before committing.
 
 Inline code review and approving requests are outside this version.
