@@ -27,21 +27,37 @@ export function checksText(checks: readonly Check[]): string {
 const pageBytes = 240_000
 const bodyBytes = 120_000
 
-const size = (s: string): number => {
-  let n = 0
-  for (const c of s) n += c < "\x80" ? 1 : c < "\u0800" ? 2 : c < "\u{10000}" && c.length === 1 ? 3 : 4
-  return n
+// Count UTF-8 bytes in native string operations. Per-character JS over a
+// large discussion can consume the extension host's entire time slice.
+function size(text: string): number {
+  try {
+    return unescape(encodeURIComponent(text)).length
+  } catch {
+    // A service may return an unpaired surrogate.
+    return text.length * 3
+  }
 }
 
 function cut(s: string, bytes: number): string {
-  if (s.length * 3 <= bytes || size(s) <= bytes) return s
-  let n = 0
-  let end = 0
-  for (const c of s) {
-    if ((n += size(c)) > bytes) break
-    end += c.length
+  if (s.length * 3 <= bytes) return s
+  let start = 0
+  while (start < s.length) {
+    let end = Math.min(start + 4096, s.length)
+    if (end < s.length && /[\uD800-\uDBFF]/.test(s[end - 1]!)) end--
+    const length = size(s.slice(start, end))
+    if (length > bytes) {
+      for (const c of s.slice(start, end)) {
+        const code = c.codePointAt(0)!
+        bytes -= code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4
+        if (bytes < 0) break
+        start += c.length
+      }
+      return s.slice(0, start) + "\n\n…"
+    }
+    bytes -= length
+    start = end
   }
-  return s.slice(0, end) + "\n\n…"
+  return s
 }
 
 /**
@@ -94,9 +110,9 @@ const byline = (author: string, about: string, url: string, created: number, now
 export type Thread = { readonly replies: readonly Reply[]; readonly more: boolean } | { readonly problem: string }
 
 /** An issue and its replies, each under its author. */
-export function issuePage(v: Issue, thread: Thread, now: number): { title: string; markdown: string } {
+export function issuePage(v: Issue, thread: Thread, now: number, pull?: { title: string; markdown: string }): { title: string; markdown: string } {
   const state = v.replies === 0 ? v.state : `${v.state} · ${v.replies === 1 ? "1 reply" : `${v.replies} replies`}`
-  const parts = [head(v, "#", state), `${byline(v.author, "opened this", v.link, v.created, now)}\n\n${body(v)}`]
+  const parts = pull ? [pull.markdown] : [head(v, "#", state), `${byline(v.author, "opened this", v.link, v.created, now)}\n\n${body(v)}`]
   if ("problem" in thread) parts.push(thread.problem)
   else {
     let left = pageBytes - size(parts.join())
@@ -111,7 +127,7 @@ export function issuePage(v: Issue, thread: Thread, now: number): { title: strin
     }
     if (shown < thread.replies.length || thread.more) parts.push(`The first ${shown} replies are shown. ${link("Read the rest in the browser", v.link)}`)
   }
-  return { title: `#${v.number} ${v.title}`, markdown: parts.join("\n\n---\n\n") }
+  return { title: pull?.title ?? `#${v.number} ${v.title}`, markdown: parts.join("\n\n---\n\n") }
 }
 
 export const pullPage = (v: Pull, provider: Provider, checks: string) => ({

@@ -1,10 +1,32 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "quack.json",
+  "definitions": { "menuIcon": { "enum": ["flask", "play", "file-play", "cursor", "refresh", "trash", "output", "branch", "check", "clock", "close", "commit", "dot", "download", "file", "folder", "info", "merge", "pencil", "plus", "search", "tag", "upload", "warning"] } },
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version", "api"],
   "allOf": [{
+    "if": { "required": ["permissions"], "properties": { "permissions": { "required": ["executables"] } } },
+    "then": { "properties": { "api": { "minimum": 15 } } }
+  }, {
+    "if": { "not": { "required": ["webviews"], "properties": { "api": { "minimum": 14 } } } },
+    "then": { "properties": { "commands": { "additionalProperties": { "properties": { "sidebar": { "const": false } } } } } }
+  }, {
+    "if": { "required": ["statusBar"] },
+    "then": { "properties": { "api": { "minimum": 10 } } }
+  }, {
+    "if": { "required": ["permissions"], "properties": { "permissions": { "required": ["backgroundProcesses"] } } },
+    "then": { "properties": { "api": { "minimum": 9 }, "permissions": { "required": ["processes"] } } }
+  }, {
+    "if": { "properties": { "api": { "maximum": 7 } } },
+    "then": { "properties": { "permissions": { "properties": { "accounts": { "additionalProperties": { "not": { "required": ["apiKey"] } } } } } } }
+  }, {
+    "if": { "anyOf": [{ "required": ["webviews"] }, { "required": ["permissions"], "properties": { "permissions": { "required": ["processes"] } } }] },
+    "then": { "required": ["webviews", "main"], "properties": { "api": { "minimum": 7 } } }
+  }, {
+    "if": { "required": ["inlineHints"] },
+    "then": { "required": ["main"], "properties": { "api": { "minimum": 6 } } }
+  }, {
     "if": { "properties": { "api": { "const": 1 } } },
     "then": { "properties": { "permissions": { "not": { "anyOf": [{ "required": ["targets"] }, { "required": ["formatters"] }] } } } }
   }, {
@@ -21,7 +43,7 @@
     }
   }],
   "if": { "required": ["main"] },
-  "then": { "anyOf": [{ "required": ["commands"] }, { "required": ["views"] }] },
+  "then": { "anyOf": [{ "required": ["inlineHints"] }, { "required": ["commands"] }, { "required": ["views"] }] },
   "else": { "properties": { "permissions": { "maxProperties": 0 } }, "anyOf": [{ "required": ["fileAssociations"] }, { "required": ["languageServers"] }, { "required": ["snippets"] }, { "required": ["themes"] }], "not": { "anyOf": [{ "required": ["commands"] }, { "required": ["views"] }] } },
   "properties": {
     "$schema": { "type": "string" },
@@ -33,14 +55,15 @@
     "license": { "type": "string", "maxLength": 120 },
     "categories": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 40 } },
     "icon": { "type": "string", "maxLength": 255, "description": "Path to a PNG or JPEG in the repository." },
-    "screenshots": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 255 } },
-    "api": { "enum": [1, 2, 3, 4] },
+    "screenshots": { "type": "array", "maxItems": 3, "items": { "type": "string", "minLength": 1, "maxLength": 255 } },
+    "api": { "enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] },
+    "inlineHints": { "const": true, "description": "Provide inline completions when selected in project settings." },
     "main": { "type": "string", "pattern": "\\.ts$", "description": "The file that exports activate. Leave it out if the extension only adds file associations, language servers, snippets or themes." },
     "fileAssociations": {
       "description": "API 4. Map lowercase suffixes to built-in syntax names without running code.",
       "type": "object", "minProperties": 1, "maxProperties": 100,
       "propertyNames": { "pattern": "^\\.[a-z0-9_+-]{1,32}$" },
-      "additionalProperties": { "enum": ["ada", "assembly", "c", "c#", "c++", "clojure", "cobol", "css", "dart", "delphi", "dockerfile", "elixir", "elm", "erlang", "f#", "fortran", "gdscript", "gleam", "glsl", "go", "go checksums", "go module", "groovy", "haskell", "html", "java", "javascript", "json", "jsx", "julia", "kotlin", "lisp", "lua", "makefile", "markdown", "matlab", "mojo", "nix", "objective-c", "ocaml", "odin", "perl", "php", "plain text", "powershell", "prolog", "python", "r", "ruby", "rust", "scala", "shell", "solidity", "sql", "swift", "toml", "tsx", "typescript", "vba", "visual basic", "yaml", "zig"] }
+      "additionalProperties": { "enum": ["ada", "assembly", "c", "c#", "c++", "clojure", "cobol", "css", "dart", "delphi", "desktop entry", "dockerfile", "editorconfig", "elixir", "elm", "erlang", "f#", "fortran", "gdscript", "git config", "gleam", "glsl", "go", "go checksums", "go module", "groovy", "haskell", "html", "ini", "java", "javascript", "json", "jsx", "julia", "kotlin", "lisp", "lua", "makefile", "markdown", "matlab", "mojo", "nix", "objective-c", "ocaml", "odin", "perl", "php", "plain text", "powershell", "prolog", "python", "r", "ruby", "rust", "scala", "shell", "solidity", "sql", "swift", "systemd", "toml", "tsx", "typescript", "vba", "visual basic", "yaml", "zig"] }
     },
     "themes": {
       "description": "API 3. Named palettes with overrides for any built-in theme. Up to 512 KiB for the manifest, including up to 64 KiB outside themes.",
@@ -69,6 +92,26 @@
         "additionalProperties": { "type": "string", "minLength": 1 }
       }
     },
+    "statusBar": {
+      "description": "API 10. Clickable counters updated by the extension or a background process.",
+      "type": "object", "maxProperties": 12,
+      "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9-]*$" },
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["icon", "command"],
+        "if": { "required": ["persistent"], "properties": { "persistent": { "const": true } } },
+        "then": { "required": ["process"] },
+        "properties": {
+          "icon": { "enum": ["branch", "check", "clock", "close", "commit", "dot", "download", "file", "folder", "info", "merge", "pencil", "plus", "search", "tag", "upload", "warning"] },
+          "color": { "enum": ["blue", "green", "purple", "red", "yellow"] },
+          "command": { "type": "string" },
+          "tooltip": { "type": "string", "maxLength": 100 },
+          "priority": { "type": "integer", "description": "Higher numbers stay visible longer." },
+          "order": { "type": "integer", "description": "Left to right, lowest first." },
+          "process": { "type": "string", "description": "ID in permissions.backgroundProcesses. Omit for ui.setStatusCounts." },
+          "persistent": { "type": "boolean", "description": "Count saved key and revision pairs. Requires a process." }
+        }
+      }
+    },
     "commands": {
       "type": "object",
       "maxProperties": 100,
@@ -77,13 +120,27 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["title"],
-        "dependencies": { "when": ["menus"] },
+        "dependencies": { "when": ["menus"], "icon": ["menus"] },
         "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Shown in the command palette after the name of the extension." },
+          "icon": { "description": "Built-in context menu icon, for example flask. Defaults to the native icon of a single sidebar view, otherwise the extension symbol.", "allOf": [{ "$ref": "#/definitions/menuIcon" }] },
+          "sidebar": { "description": "API 14. List this command in the empty right sidebar with the extension icon. The handler opens a declared WebView on the right.", "type": "boolean" },
           "menus": { "description": "API 4. Show this command on right-click.", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["file", "folder", "editor", "selection", "tab"] } },
           "when": { "type": "object", "additionalProperties": false, "required": ["extensions"], "properties": {
             "extensions": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "type": "string", "pattern": "^\\.[a-z0-9_+-]{1,32}$" } }
           } },
           "shortcut": { "type": "string", "pattern": "^(((Ctrl\\+(Alt\\+)?|Alt\\+)(Shift\\+)?[A-Z0-9]|(Ctrl\\+)?(Alt\\+)?(Shift\\+)?F([1-9]|1[0-2]))( (Ctrl\\+)?(Alt\\+)?(Shift\\+)?[A-Z0-9])?)?$", "description": "A suggestion such as Ctrl+Alt+K or Ctrl+Alt+K S. It works only while nothing else has it, and the user can change it in Settings." } }
+      }
+    },
+    "webviews": {
+      "type": "object", "minProperties": 1, "maxProperties": 20,
+      "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9-]*$" },
+      "additionalProperties": {
+        "type": "object", "required": ["title", "entry"], "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "icon": { "description": "API 16. Tab symbol or packaged transparent PNG at 18 logical pixels. Defaults to the extension icon.", "oneOf": [{ "$ref": "#/definitions/menuIcon" }, { "type": "string", "pattern": "[.]png$", "maxLength": 255 }] },
+          "entry": { "type": "string", "pattern": "[.]html$", "maxLength": 255, "description": "A self-contained HTML file in this extension, up to 1 MiB." }
+        }
       }
     },
     "views": {
@@ -96,6 +153,7 @@
         "required": ["title"],
         "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Shown above the list in the sidebar, and in the command palette." },
           "shortcut": { "type": "string", "pattern": "^(((Ctrl\\+(Alt\\+)?|Alt\\+)(Shift\\+)?[A-Z0-9]|(Ctrl\\+)?(Alt\\+)?(Shift\\+)?F([1-9]|1[0-2]))( (Ctrl\\+)?(Alt\\+)?(Shift\\+)?[A-Z0-9])?)?$", "description": "A suggestion such as Ctrl+Alt+K or Ctrl+Alt+K S. It works only while nothing else has it, and the user can change it in Settings." },
+          "icon": { "description": "API 11. Sidebar heading symbol or a small transparent PNG packaged with the extension. Shown at 18 logical pixels.", "oneOf": [{ "$ref": "#/definitions/menuIcon" }, { "type": "string", "pattern": "[.]png$", "maxLength": 255 }] },
           "refreshOnFocus": { "type": "boolean", "description": "Ask for the items again when the window gets the focus, at most once a minute." } }
       }
     },
@@ -110,7 +168,7 @@
         "required": ["title", "command", "languages"],
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Shown when the user clicks the language in the status bar." },
-          "command": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "The program and its arguments. It must speak LSP over its input and output, which often needs --stdio. Use a name on PATH, or ./name for a file in the project. There is no shell. At most 300 bytes, all of which the user sees." },
+          "command": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "The program and its arguments. It must speak LSP over its input and output, which often needs --stdio. Use a program name. Legacy ./name entries require explicit project selection. There is no shell. At most 300 bytes, all of which the user sees." },
           "languages": {
             "type": "object",
             "minProperties": 1,
@@ -135,6 +193,22 @@
         "hosts": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9.-]+$" }, "description": "Exact host names for https requests." },
         "git": { "enum": ["read", "checkout"], "description": "read gives the names of branches and remotes. With project read, API 3 can list changed paths and API 4 can read diffs. checkout can fetch and switch branches and show the push review." },
         "commands": { "type": "array", "uniqueItems": true, "items": { "enum": ["addCursorAbove", "addCursorBelow", "deleteLine", "duplicateLineDown", "duplicateLineUp", "expandSelection", "find", "findInProject", "findNext", "findPrevious", "goBack", "goForward", "goToLastEdit", "goToLine", "goToMatchingBracket", "goToSymbol", "indentWithSpaces", "indentWithTabs", "insertLineAbove", "insertLineBelow", "joinLines", "lastTab", "lowercase", "moveLineDown", "moveLineUp", "newTab", "nextChangedFile", "nextGitChange", "nextTab", "previousChangedFile", "previousGitChange", "previousTab", "quickOpen", "redo", "reopenTab", "replace", "revealFile", "save", "saveAll", "selectAll", "selectAllOccurrences", "selectBrackets", "selectLine", "selectNextOccurrence", "shrinkSelection", "sortLinesAscending", "sortLinesDescending", "splitSelection", "switchTest", "toggleBranchPanel", "toggleComment", "toggleFileBlame", "toggleGitView", "toggleLineBlame", "toggleProblems", "toggleWordWrap", "trimWhitespace", "undo", "uppercase"] }, "description": "Commands of Quack for ctx.run. The user sees their names." },
+        "backgroundProcesses": {
+          "type": "object", "maxProperties": 10,
+          "description": "API 9. Map a declared process ID to its TypeScript handler. May keep working after the view or editor closes.",
+          "additionalProperties": { "type": "string", "pattern": "[.]ts$" }
+        },
+        "processes": {
+          "type": "object", "maxProperties": 10,
+          "description": "API 7. Interactive JSON lines programs scoped to an open WebView. Each runs with the user's full access.",
+          "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9-]*$" },
+          "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        },
+        "executables": {
+          "description": "API 15. Request permission to run each named executable with arbitrary arguments. Requires separate approval per project.",
+          "type": "array", "uniqueItems": true, "maxItems": 10,
+          "items": { "type": "string", "pattern": "^[a-zA-Z0-9_]([a-zA-Z0-9_+.-]*[a-zA-Z0-9_+-])?$" }
+        },
         "programs": {
           "type": "object",
           "maxProperties": 10,
@@ -159,7 +233,7 @@
               "command": { "type": "array", "minItems": 1, "items": { "type": "string" } },
               "config": { "type": "array", "maxItems": 50, "items": { "type": "string" } },
               "range": { "type": "array", "items": { "type": "string" } },
-              "local": { "type": "boolean", "description": "Prefer a project node_modules/.bin executable." },
+              "local": { "type": "boolean", "description": "Legacy flag. Users must explicitly select project executables." },
               "fragment": { "type": "boolean" }
             }
           }
@@ -179,10 +253,24 @@
           "additionalProperties": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["title", "whoami"],
+            "required": ["title"],
+            "if": { "required": ["apiKey"] },
+            "then": {
+              "required": ["server"],
+              "propertyNames": { "enum": ["title", "server", "apiKey"] }
+            },
+            "else": { "required": ["whoami"] },
             "properties": {
               "title": { "type": "string", "minLength": 1, "maxLength": 40 },
               "server": { "type": "string", "description": "The API's host name with an optional port. Without it, the user enters one." },
+              "apiKey": {
+                "description": "API 8. Quack stores a bearer key shared across projects. Each project must approve automatic POST requests to these exact HTTPS paths.",
+                "type": "object", "additionalProperties": false, "required": ["post"],
+                "properties": {
+                  "post": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 160, "pattern": "^/[a-zA-Z0-9._~-]+(/[a-zA-Z0-9._~-]+)*$" } }
+                }
+              },
               "whoami": {
                 "type": "object",
                 "additionalProperties": false,
