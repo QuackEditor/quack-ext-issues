@@ -2,7 +2,7 @@
   "$schema": "./.quack/manifest.schema.json",
   "id": "quack.issues",
   "name": "Issues & Pull Requests",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Search, discuss and manage GitHub and GitLab issues and pull requests, track checks and merge changes.",
   "author": "QuackEditor",
   "license": "MIT",
