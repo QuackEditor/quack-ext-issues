@@ -15,6 +15,7 @@ type Packet = {
   error?: string
   rateLimit?: RateLimit
   idle?: boolean
+  filesReady?: boolean
   done?: string
   visible?: boolean
   avatar?: string
@@ -39,6 +40,7 @@ let notice = document.createElement("div")
 let comments = document.createElement("section"),
   checks = document.createElement("section")
 let checkButton = document.createElement("button")
+let filesButton = document.createElement("button")
 let draft = "",
   pendingDraft = ""
 const drafts = new Map<string, string>()
@@ -563,7 +565,16 @@ function render() {
     talk.prepend(icon("comment-discussion"))
     checkButton = button("Checks", () => select("Checks"))
     checkButton.prepend(icon("check-circle"))
-    nav.append(talk, checkButton)
+    filesButton = button("Files changed", () => {
+      if (busy) return
+      save()
+      if (send("files")) {
+        filesButton.disabled = true
+        filesButton.replaceChildren(icon("sync"), "Loading files…")
+      }
+    })
+    filesButton.prepend(icon("diff"))
+    nav.append(talk, checkButton, filesButton)
     select(tab)
     main.append(nav)
   } else {
@@ -608,6 +619,11 @@ quack.onMessage(m => {
     return
   }
   if (m.revision < state.revision) return
+  if (m.filesReady || (m.error && filesButton.disabled)) {
+    filesButton.disabled = false
+    filesButton.replaceChildren(icon("diff"), "Files changed")
+    if (m.filesReady) return
+  }
   if (m.avatar !== undefined) {
     pictures.show(m.avatar, m.image ?? "")
     return

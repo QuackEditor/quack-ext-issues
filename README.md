@@ -31,6 +31,8 @@ Quack prefers the project's `upstream` remote, then `origin`. Use **Choose Repos
 
 ### Work with pull requests
 
+- **Files changed** opens a read-only native diff without checking out the branch. Click a file heading to fold it, press **F7** or **Shift+F7** to move between changes, and use **Find** to search code and comments. Open **Files changed** again to refresh the same tab.
+- Inline review comments and replies appear below the lines they discuss. Outdated or unmatched comments appear at the end of their file. To write a review or read changes beyond the preview limits (500 files, 3,000 rows per file, 1 MiB total), use **Open in browser**.
 - Right-click a pull request and choose **Check Out** to fetch it into `pr/<number>`. Quack keeps commits that exist only on your machine.
 - Choose **Create Pull Request** to review the branch and account. If the branch needs a push, Quack offers a push review first.
 - **Checks** shows jobs and links to their logs. Pending checks refresh each minute while an open request is visible. Click a failed or running count in the status bar to return to the conversation.

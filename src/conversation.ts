@@ -3,6 +3,7 @@ import { AvatarStore } from "./avatars"
 import { Paused, reason } from "./api"
 import { asPull, type Change, type Target, type Check, type WriteRequest } from "./provider"
 import { repository, signIn, type Repository } from "./repository"
+import { review } from "./review"
 import { thread } from "./thread"
 
 type Selection = { repo: string; pull: boolean; number: number; branch?: string; from?: string; base?: string; title?: string }
@@ -11,6 +12,7 @@ type Session = {
   selection: Selection
   item?: Target
   busy?: boolean
+  loadingFiles?: boolean
   revision: number
   key?: string
   ids?: number[]
@@ -253,6 +255,18 @@ export function registerConversation() {
           if (latest.commit !== previous.commit || latest.state !== previous.state || latest.draft !== previous.draft)
             return await load(ctx, view, (current = session(s.selection)))
           return await checks(ctx, view, s, r)
+        }
+        if (m.action === "files" && s.selection.pull && s.item) {
+          if (s.loadingFiles) return
+          s.loadingFiles = true
+          try {
+            const diff = await review(r, asPull(s.item), ctx.signal)
+            if (current === s && !s.busy && view.visible) await ctx.showDiff(diff)
+          } finally {
+            s.loadingFiles = false
+            await post(view, s, { filesReady: true })
+          }
+          return
         }
         if (m.action === "checkout" && s.selection.pull && s.item)
           return await ctx.checkout({ remote: r.remote.name, ref: r.provider.pullRef(s.item.number), branch: "pr/" + s.item.number })

@@ -623,3 +623,121 @@ test("retitles the same conversation tab and clears the old title on a failed sw
   await openItem("issues", "346")
   assert.equal(tab.title, "")
 })
+
+test("opens native GitHub changes on demand with old and new review lines, replies and outdated notes", async () => {
+  signed()
+  const url = hub + "/pulls/345"
+  editor.respond("GET", url, { body: pull(345) })
+  await openItem("pulls", "345")
+  assert.equal(editor.diffs, [])
+  const patch = "@@ -8 +8 @@\n-a\n+b"
+  editor.respond("GET", url + "/files?per_page=50&page=1", {
+    body: [{ filename: "new.ts", previous_filename: "old.ts", patch, status: "renamed" }],
+    headers: next,
+  })
+  editor.respond("GET", url + "/files?per_page=50&page=2", { body: [{ filename: "photo.png", status: "added" }] })
+  editor.respond("GET", url + "/comments?per_page=50&page=1", {
+    body: [
+      { id: 1, path: "old.ts", side: "LEFT", line: 8, user: { login: "sam" }, body: "old" },
+      { id: 2, path: "new.ts", side: "RIGHT", line: 8, user: { login: "ada" }, body: "new" },
+      { id: 3, in_reply_to_id: 1, user: { login: "bob" }, body: "yes" },
+      { id: 4, path: "new.ts", line: null, original_line: 8, body: "outdated" },
+    ],
+  })
+  await act("files")
+  const diff = editor.diffs[0]!
+  assert.equal(diff.title, "#345")
+  assert.equal(diff.files.length, 2)
+  assert.equal(diff.files[0]?.previousPath, "old.ts")
+  assert.equal(diff.files[0]?.patch, patch)
+  const notes = diff.files[0]!.annotations!
+  assert.equal(
+    notes.map(n => [n.side, n.line, n.author]),
+    [
+      ["old", 7, "sam"],
+      ["old", 7, "bob"],
+      ["new", 7, "ada"],
+      ["new", undefined, undefined],
+    ],
+  )
+  assert.equal(notes[1]?.body, "↳ yes")
+  assert.ok(notes[3]?.body.includes("Outdated"))
+  assert.ok(editor.requests.every(r => r.method === "GET"))
+})
+
+test("shows GitLab discussions on removed lines, keeps outdated discussions off the current patch", async () => {
+  editor.setGit(status({ remotes: [{ name: "origin", server: "gitlab.com", path: "ducks/west/pond" }] }))
+  const url = lab + "/merge_requests/4"
+  editor.respond("GET", url, { body: merge(4) })
+  editor.respond("GET", url + "/diffs?per_page=50&page=1", {
+    body: [{ new_path: "a", old_path: "a", diff: "@@ -1 +0,0 @@\n-x", deleted_file: true }],
+  })
+  editor.respond("GET", url + "/discussions?per_page=50&page=1", {
+    body: [
+      { notes: [{ body: "gone", resolved: true, position: { old_path: "a", old_line: 1, head_sha: "abc" } }, { body: "thanks" }] },
+      { notes: [{ body: "old", position: { new_path: "a", new_line: 4, head_sha: "older" } }] },
+      { notes: [{ body: "general comment" }] },
+    ],
+  })
+  await openItem("pulls", "4")
+  await act("files")
+  const diff = editor.diffs[0]!
+  assert.equal(diff.title, "!4")
+  assert.equal(diff.files[0]?.status, "removed")
+  const notes = diff.files[0]!.annotations!
+  assert.equal(notes.length, 3)
+  assert.equal(notes[0]?.side, "old")
+  assert.equal(notes[1]?.line, 0)
+  assert.ok(notes[0]?.body.includes("Resolved"))
+  assert.equal(notes[2]?.line, undefined)
+})
+
+test("still opens the patch if reviews are unavailable and ignores files requests on issues", async () => {
+  signed()
+  editor.respond("GET", hub + "/issues/3", { body: pull(3) })
+  await openItem("issues", "3")
+  await act("files")
+  assert.equal(editor.diffs.length, 0)
+  const url = hub + "/pulls/4"
+  editor.respond("GET", url, { body: pull(4) })
+  editor.respond("GET", url + "/files?per_page=50&page=1", { body: [{ filename: "a.ts", patch: "@@ -0,0 +1 @@\n+a" }] })
+  editor.respond("GET", url + "/comments?per_page=50&page=1", { status: 403 })
+  await openItem("pulls", "4")
+  await act("files")
+  assert.ok(editor.diffs[0]?.files[0]?.info?.includes("unavailable"))
+})
+
+test("does not present a newer patch as the revision in the conversation", async () => {
+  signed()
+  const url = hub + "/pulls/7"
+  editor.respond("GET", url, { body: pull(7) })
+  await openItem("pulls", "7")
+  editor.respond("GET", url + "/files?per_page=50&page=1", { body: [] })
+  editor.respond("GET", url, { body: pull(7, { head: { ref: "topic", sha: "new" } }) })
+  await page().postMessage({ action: "files", revision: packets().at(-1)!.revision! })
+  assert.equal(editor.diffs, [])
+  assert.ok(String(packets().at(-1)?.error).includes("Refresh"))
+  assert.ok(packets().some(m => m.filesReady))
+})
+
+test("keeps other files visible when a patch is over budget and annotates file-level comments", async () => {
+  signed()
+  const url = hub + "/pulls/8"
+  editor.respond("GET", url, { body: pull(8) })
+  editor.respond("GET", url + "/files?per_page=50&page=1", {
+    body: [
+      { filename: "generated.ts", patch: "x".repeat(780000) },
+      { filename: "a.ts", patch: "@@ -0,0 +1 @@\n+a" },
+    ],
+  })
+  editor.respond("GET", url + "/comments?per_page=50&page=1", {
+    body: [{ id: 1, subject_type: "file", position: null, line: null, path: "a.ts", body: "License?" }],
+  })
+  await openItem("pulls", "8")
+  await act("files")
+  const [big, small] = editor.diffs[0]!.files
+  assert.ok(big?.info?.includes("limit"))
+  assert.equal(big?.patch, undefined)
+  assert.ok(small?.patch)
+  assert.equal(small?.annotations?.[0]?.body, "License?")
+})

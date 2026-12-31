@@ -16,6 +16,7 @@ export const names = [
   "check-circle",
   "check-circle-fill",
   "x-circle-fill",
+  "diff",
   "clock",
   "alert",
   "circle-slash",

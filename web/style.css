@@ -231,6 +231,7 @@ h1 {
   border-radius: 0.375rem;
 }
 nav {
+  flex-wrap: wrap;
   gap: 0.25rem;
   border-bottom: 1px solid var(--rule);
   margin: 1.25rem 0 0;
