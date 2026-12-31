@@ -39,7 +39,7 @@ test("leaves pull requests out of the issues", async () => {
   editor.respond("GET", list(1, "issues"), { body: [pull(2, { pull_request: {} }), pull(1)] })
   editor.respond("GET", `${hub}/issues/1`, { body: pull(1, { title: "A *bold* [title](https://example.com)" }) })
   assert.equal(await labels("issues"), ["Pull 1"])
-  await openItem("issues", "1")
+  await runAction("issues", "1", "read")
   assert.ok(editor.pages[0]?.markdown.startsWith("# A \\*bold\\* \\[title\\](https://example.com)\n"), editor.pages[0]?.markdown)
   assert.ok(editor.pages[0]?.markdown.includes("Some *text*"))
 })
@@ -55,7 +55,7 @@ test("shows the whole thread", async () => {
   editor.respond("GET", `${hub}/issues/1`, { body: pull(1, { comments: 3 }) })
   editor.respond("GET", comments(1), { body: [comment("bob_b", "```\nnever closed", "MEMBER"), comment("ada", "Mine")], headers: next })
   editor.respond("GET", comments(2), { body: [comment("eve", "")] })
-  await openItem("issues", "1")
+  await runAction("issues", "1", "read")
   const parts = editor.pages[0]?.markdown.split(rule) ?? []
   assert.equal(parts.length, 5)
   assert.ok(parts[0]?.includes("3 replies"), parts[0])
@@ -69,7 +69,7 @@ test("still shows an issue without its replies", async () => {
   editor.setGit(status())
   editor.respond("GET", `${hub}/issues/1`, { body: pull(1, { comments: 1 }) })
   editor.respond("GET", `${hub}/issues/1/comments?per_page=100&page=1`, { status: 500, body: { message: "Broken" } })
-  await openItem("issues", "1")
+  await runAction("issues", "1", "read")
   assert.ok(editor.pages[0]?.markdown.endsWith("Some *text*" + rule + "The replies are not available: Broken"), editor.pages[0]?.markdown)
 })
 
@@ -112,7 +112,7 @@ test("shows failing checks first", async () => {
     { name: "slow", status: "in_progress", conclusion: null, html_url: null },
   ] } })
   editor.respond("GET", `${hub}/commits/abc/status?per_page=100`, { body: { statuses: [{ context: "deploy", state: "pending", target_url: null }] } })
-  await openItem("pulls", "3")
+  await runAction("pulls", "3", "read")
   assert.ok(editor.pages[0]?.markdown.includes("1 failed, 2 running, 1 passed\n\n- **failed** · [tests](https://ci.example.com/2)\n- running · slow"), editor.pages[0]?.markdown)
 })
 
@@ -122,7 +122,7 @@ test("still shows a pull request without its checks", async () => {
   editor.respond("GET", `${hub}/pulls/3`, { body: pull(3) })
   editor.respond("GET", `${hub}/commits/abc/check-runs?per_page=100`, { status: 403, body: { message: "Resource not accessible" } })
   editor.respond("GET", `${hub}/commits/abc/status?per_page=100`, { body: { statuses: [] } })
-  await openItem("pulls", "3")
+  await runAction("pulls", "3", "read")
   assert.ok(editor.pages[0]?.markdown.includes("Not available: Resource not accessible"), editor.pages[0]?.markdown)
 })
 
@@ -190,10 +190,10 @@ test("creates a pull request from a fork", async () => {
   editor.respond("GET", hub, { body: { default_branch: "main" } })
   editor.respond("POST", `${hub}/pulls`, { status: 201, body: pull(9) })
   fill("me", "A nest", "main", "Why", "Draft", undefined)
-  await run("create") // declined
+  await run("quickCreate") // declined
   assert.ok(editor.requests.every(r => r.method === "GET"))
   fill("A nest", "main", "Why", "Draft", "send")
-  await run("create")
+  await run("quickCreate")
   const sent = editor.requests.at(-1)
   assert.equal(JSON.parse(sent?.body ?? ""), { title: "A nest", body: "Why", base: "main", head: "me:feature", draft: true })
   assert.equal(sent?.account, "github")
@@ -203,10 +203,10 @@ test("creates a pull request from a fork", async () => {
 test("asks for a push first", async () => {
   editor.setGit(status({ pushed: null }))
   editor.answer("Review the push")
-  await run("create")
+  await run("quickCreate")
   assert.equal(editor.pushReviews, 1)
   editor.setGit(status({ branch: "" }))
-  await assert.rejects(() => run("create"))
+  await assert.rejects(() => run("quickCreate"))
   assert.equal(editor.requests.length, 0)
 })
 
@@ -216,7 +216,7 @@ test("explains why it wasn't created", async () => {
   editor.respond("GET", hub, { body: { default_branch: "main" } })
   editor.respond("POST", `${hub}/pulls`, { status: 422, body: { message: "Validation Failed", errors: [{ message: "It exists" }] } })
   fill("T", "main", "", "Ready for review", "send")
-  try { await run("create") } catch (e) { return assert.equal((e as Error).message, "Validation Failed · It exists") }
+  try { await run("quickCreate") } catch (e) { return assert.equal((e as Error).message, "Validation Failed · It exists") }
   throw new Error("no error")
 })
 
@@ -227,7 +227,7 @@ test("reads GitLab", async () => {
   editor.respond("GET", `${lab}/merge_requests/5`, { body: merge(5) })
   editor.respond("GET", `${lab}/merge_requests/5/pipelines?per_page=1`, { body: [{ id: 8, project_id: 77 }] })
   editor.respond("GET", "https://gitlab.com/api/v4/projects/77/pipelines/8/jobs?per_page=100", { body: [{ name: "build", status: "failed", web_url: "https://gitlab.com/j/1" }] })
-  await openItem("pulls", "5")
+  await runAction("pulls", "5", "read")
   assert.ok(editor.pages[0]?.markdown.includes("!5 · draft"), editor.pages[0]?.markdown)
   assert.ok(editor.pages[0]?.markdown.includes("- **failed** · [build](https://gitlab.com/j/1)"))
   await runAction("pulls", "5", "checkout")
@@ -239,13 +239,13 @@ test("reads the replies on GitLab", async () => {
   const notes = `${lab}/issues/5/notes?sort=asc&order_by=created_at&per_page=100&page=1`
   editor.respond("GET", `${lab}/issues/5`, { body: { ...(merge(5) as { [key: string]: Json }), user_notes_count: 1 } })
   editor.respond("GET", notes, { status: 401, body: { message: "401 Unauthorized" } })
-  await openItem("issues", "5")
+  await runAction("issues", "5", "read")
   assert.ok(editor.pages[0]?.markdown.includes("Sign in to read the replies"), editor.pages[0]?.markdown)
   editor.respond("GET", notes, { body: [
     { id: 1, body: "added a label", author: { username: "ada" }, created_at: "2026-01-02T00:00:00Z", system: true },
     { id: 2, body: "Hello", author: { username: "bob" }, created_at: "2026-01-02T00:00:00Z", system: false, internal: true },
   ] })
-  await openItem("issues", "5")
+  await runAction("issues", "5", "read")
   const text = editor.pages.at(-1)?.markdown ?? ""
   assert.ok(text.includes("### bob · internal · [") && text.includes("#note_2") && !text.includes("added a label"), text)
 })
@@ -265,6 +265,222 @@ test("uses a self-managed GitLab after asking", async () => {
   editor.respond("GET", `${mine}/ducks%2Fpond`, { body: { id: 42, default_branch: "main" } })
   editor.respond("POST", `${mine}/me%2Fpond/merge_requests`, { status: 201, body: merge(6) })
   fill("A nest", "main", "", "Draft", "send")
-  await run("create")
+  await run("quickCreate")
   assert.equal(JSON.parse(editor.requests.at(-1)?.body ?? ""), { title: "Draft: A nest", description: "", target_branch: "main", source_branch: "feature", target_project_id: 42 })
+})
+
+const page = () => editor.webView("conversation")!
+const packets = () => page().messages as Record<string, Json>[]
+const act = async (action: string, fields: Record<string, Json> = {}) => {
+  const revision = packets().at(-1)!.revision!
+  await page().postMessage({ action, revision, ...fields })
+  const last = packets().at(-1)!
+  assert.ok(!last.error, JSON.stringify(last))
+}
+const submit = (change: Json) => act("submit", { change })
+const signed = () => {
+  editor.setGit(status())
+  editor.signIn("github", { name: "ada", server: "api.github.com" })
+}
+
+test("filters and reads a closed issue with comments in a tab", async () => {
+  signed()
+  fill("Closed", "")
+  await run("filterIssues")
+  editor.respond("GET", list(1, "issues").replace("open", "closed"), { body: [pull(8, { state: "closed" })] })
+  assert.equal(await labels("issues"), ["closed", "Pull 8"])
+  editor.respond("GET", hub + "/issues/8", { body: pull(8, { state: "closed", comments: 1 }) })
+  editor.respond("GET", hub + "/issues/8/comments?per_page=100&page=1", { body: [comment("ada", "Resolved")] })
+  await openItem("issues", "8")
+  assert.equal(page().location, "tab")
+  assert.ok(JSON.stringify(packets()).includes("Resolved"), JSON.stringify(packets()))
+  await run("conversation")
+  await runAction("issues", "8", "right")
+  assert.equal(page().location, "right")
+  await act("link", { url: "https://github.com/" })
+  assert.equal(editor.links, ["https://github.com/"])
+})
+test("reads merged GitLab discussions and counts failed jobs", async () => {
+  editor.setGit(status({ remotes: [{ name: "origin", server: "gitlab.com", path: "ducks/west/pond" }] }))
+  fill("Merged", "new UI")
+  await run("filterPulls")
+  const data = { ...(merge(4) as Record<string, Json>), state: "merged", draft: false, user_notes_count: 1 }
+  editor.respond("GET", lab + "/merge_requests?state=merged&search=new%20UI&per_page=50&page=1", { body: [data] })
+  assert.equal((await items("pulls"))[1]?.color, "purple")
+  const url = lab + "/merge_requests/4"
+  editor.respond("GET", url, { body: data })
+  editor.respond("GET", url + "/notes?sort=asc&order_by=created_at&per_page=100&page=1", {
+    body: [{ id: 2, body: "Done", author: { username: "bob" }, created_at: "2026-01-02T00:00:00Z" }],
+  })
+  editor.respond("GET", url + "/pipelines?per_page=1", { body: [{ id: 1, project_id: 7 }] })
+  editor.respond("GET", "https://gitlab.com/api/v4/projects/7/pipelines/1/jobs?per_page=100", {
+    body: [{ name: "lint", status: "failed", web_url: "https://gitlab.com" }],
+  })
+  await openItem("pulls", "4")
+  assert.ok(JSON.stringify(packets()).includes("Done"), JSON.stringify(packets()))
+  assert.equal(editor.statusCounts, { failed: 1, running: 0 })
+  await runAction("pulls", "4", "read")
+  assert.ok(editor.pages[0]?.markdown.includes("Done"))
+})
+test("creates a multiline issue after confirmation and preserves a cancelled draft", async () => {
+  signed()
+  await run("newIssue")
+  const draft = "First\n\nSecond"
+  const key = packets().at(-1)!.key!
+  await act("draft", { key, draft })
+  await act("refresh")
+  assert.equal(packets().at(-1)!.draft, draft)
+  const change = { kind: "new", title: "Bug", body: draft }
+  editor.respond("POST", hub + "/issues", { body: pull(9) })
+  editor.respond("GET", hub + "/issues/9", { body: pull(9) })
+  fill(undefined, "send")
+  await submit(change)
+  assert.equal(editor.requests.length, 0)
+  await submit(change)
+  assert.equal(JSON.parse(editor.requests[0]!.body), { title: "Bug", body: draft })
+  assert.ok(packets().some(p => !!p.item))
+})
+test("creates a draft from the pushed branch with the interactive composer", async () => {
+  signed()
+  editor.respond("GET", hub, { body: { default_branch: "main" } })
+  editor.respond("POST", hub + "/pulls", { body: pull(3, { merged: false }) })
+  editor.respond("GET", hub + "/pulls/3", { body: pull(3) })
+  await run("create")
+  fill("send")
+  await submit({ kind: "new", title: "Test", body: "A\nB", base: "main", draft: true })
+  const sent = editor.requests.find(r => r.method === "POST")!
+  assert.equal(JSON.parse(sent.body), { title: "Test", body: "A\nB", base: "main", head: "feature", draft: true })
+})
+test("submits confirmed changes to the displayed issue and ignores stale actions", async () => {
+  signed()
+  const url = hub + "/issues/2"
+  editor.respond("GET", url, { body: pull(2, { comments: 1 }) })
+  editor.respond("GET", url + "/comments?per_page=100&page=1", { body: [{ ...(comment("ada", "hello") as Record<string, Json>), id: 33 }] })
+  await openItem("issues", "2")
+  const old = packets()[0]!.revision!
+  const cases: [Json, string, string, Json][] = [
+    [{ kind: "comment", body: "reply" }, "POST", url + "/comments", { body: "reply" }],
+    [{ kind: "comment", body: "edited", id: 33 }, "PATCH", hub + "/issues/comments/33", { body: "edited" }],
+    [{ kind: "close" }, "PATCH", url, { state: "closed" }],
+    [{ kind: "reopen" }, "PATCH", url, { state: "open" }],
+    [{ kind: "labels", value: "abc, def" }, "PATCH", url, { labels: ["abc", "def"] }],
+    [{ kind: "milestone", value: "2" }, "PATCH", url, { milestone: 2 }],
+    [{ kind: "assignees", value: "ada" }, "PATCH", url, { assignees: ["ada"] }],
+    [{ kind: "edit", title: "Title", body: "Text" }, "PATCH", url, { title: "Title", body: "Text" }],
+    [{ kind: "react", value: "heart" }, "POST", url + "/reactions", { content: "heart" }],
+  ]
+  for (const [change, method, path, expected] of cases) {
+    editor.respond(method, path, { body: {} })
+    fill("send")
+    await submit(change)
+    const sent = editor.requests.filter(r => r.method !== "GET").at(-1)!
+    assert.equal(JSON.parse(sent.body), expected)
+  }
+  await page().postMessage({ action: "submit", revision: old, change: { kind: "close" } })
+  assert.equal(editor.requests.filter(r => r.method !== "GET").length, cases.length)
+})
+test("uses the reviewed commit and regular merge method", async () => {
+  signed()
+  editor.respond("GET", hub + "/pulls/7", { body: pull(7, { node_id: "node" }) })
+  await openItem("pulls", "7")
+  editor.respond("PUT", hub + "/pulls/7/merge", { body: { merged: true } })
+  editor.respond("POST", "https://api.github.com/graphql", { body: { data: {} } })
+  fill("send", "send")
+  await submit({ kind: "auto" })
+  await submit({ kind: "merge" })
+  const writes = editor.requests.filter(r => r.method !== "GET")
+  assert.equal(JSON.parse(writes[0]!.body).variables.input, { pullRequestId: "node", expectedHeadOid: "abc", mergeMethod: "MERGE" })
+  assert.equal(JSON.parse(writes[1]!.body), { sha: "abc", merge_method: "merge" })
+})
+
+test("toggles closed PRs, shows merged state and switches back to open", async () => {
+  signed()
+  editor.respond("GET", list(1).replace("open", "closed"), {
+    body: [pull(2, { state: "closed" }), pull(1, { state: "closed", merged_at: "2026-01-03" })],
+  })
+  await run("closedPulls")
+  assert.equal(
+    (await items("pulls")).slice(1).map(v => v.color),
+    ["red", "purple"],
+  )
+  editor.respond("GET", hub + "/pulls/2", { body: pull(2, { state: "closed", comments: 1 }) })
+  editor.respond("GET", hub + "/issues/2/comments?per_page=100&page=1", { body: [comment("ada", "Superseded")] })
+  await openItem("pulls", "2")
+  assert.ok(JSON.stringify(packets()).includes("Superseded"))
+  editor.respond("GET", list(1), { body: [pull(5)] })
+  await run("closedPulls")
+  assert.equal(await labels("pulls"), ["Pull 5"])
+})
+test("toggles closed GitLab issues and reads closed merge requests", async () => {
+  editor.setGit(status({ remotes: [{ name: "origin", server: "gitlab.com", path: "ducks/west/pond" }] }))
+  const closed = { ...(merge(6) as Record<string, Json>), state: "closed", draft: false }
+  editor.respond("GET", lab + "/issues?state=closed&per_page=50&page=1", { body: [closed] })
+  await run("closedIssues")
+  assert.equal((await items("issues")).at(-1)?.color, "red")
+  editor.respond("GET", lab + "/issues/6", { body: closed })
+  await openItem("issues", "6")
+  assert.ok(JSON.stringify(packets()).includes('"state":"closed"'))
+  editor.respond("GET", lab + "/merge_requests/6", { body: closed })
+  await openItem("pulls", "6")
+  assert.ok(JSON.stringify(packets()).includes('"branch":"nest"'))
+})
+test("refuses to delete an updated branch and requires confirmation for a matching branch", async () => {
+  signed()
+  const ref = hub + "/git/ref/heads/topic/nest"
+  editor.respond("GET", hub + "/pulls/3", {
+    body: pull(3, { state: "closed", merged_at: "2026-02-01", head: { ref: "topic/nest", sha: "abc", repo: { full_name: "duck/pond" } } }),
+  })
+  editor.respond("GET", hub, { body: { default_branch: "main" } })
+  editor.respond("GET", ref, { body: { object: { sha: "new" } } })
+  await openItem("pulls", "3")
+  await page().postMessage({ action: "submit", revision: packets()[0]!.revision!, change: { kind: "deleteBranch" } })
+  assert.ok(String(packets().at(-1)?.error).includes("changed"))
+  assert.ok(editor.requests.every(r => r.method === "GET"))
+  editor.respond("GET", ref, { body: { object: { sha: "abc" } } })
+  editor.respond("DELETE", hub + "/git/refs/heads/topic/nest", { status: 204 })
+  fill(undefined, "send")
+  await submit({ kind: "deleteBranch" })
+  assert.ok(editor.requests.every(r => r.method === "GET"))
+  await submit({ kind: "deleteBranch" })
+  assert.equal(editor.requests.filter(r => r.method === "DELETE").length, 1)
+})
+test("uses GitLab-specific routes for writes", async () => {
+  editor.setGit(status({ remotes: [{ name: "origin", server: "gitlab.com", path: "ducks/west/pond" }] }))
+  editor.signIn("gitlab", { name: "ada", server: "gitlab.com" })
+  const url = lab + "/merge_requests/4"
+  editor.respond("GET", url, { body: { ...(merge(4) as Record<string, Json>), draft: false } })
+  editor.respond("POST", url + "/notes", { body: { id: 5 } })
+  editor.respond("PUT", url + "/merge", { body: {} })
+  editor.respond("PUT", url, { body: {} })
+  await openItem("pulls", "4")
+  fill("send", "send", "send")
+  await submit({ kind: "comment", body: "Great" })
+  await submit({ kind: "auto" })
+  await submit({ kind: "close" })
+  assert.equal(
+    editor.requests.filter(r => r.method !== "GET").map(r => JSON.parse(r.body)),
+    [{ body: "Great" }, { sha: "abc", auto_merge: true, squash: false }, { state_event: "close" }],
+  )
+})
+
+test("searches merged pull requests only in the selected GitHub repository", async () => {
+  signed()
+  fill("Merged", "two words")
+  await run("filterPulls")
+  editor.respond(
+    "GET",
+    "https://api.github.com/search/issues?q=two%20words%20repo%3Aduck%2Fpond%20is%3Apr%20is%3Amerged&per_page=50&page=1",
+    { body: { items: [pull(1, { pull_request: {}, state: "closed" })] } },
+  )
+  assert.equal((await items("pulls")).at(-1)?.color, "purple")
+})
+test("preserves Unicode in a long conversation across WebView messages", async () => {
+  signed()
+  const body = "🦆".repeat(50000)
+  editor.respond("GET", hub + "/issues/2", { body: pull(2, { body }) })
+  await openItem("issues", "2")
+  const chunks = packets().filter(m => m.chunk)
+  assert.ok(chunks.length > 1)
+  assert.ok(chunks.every(m => !/[\uD800-\uDBFF]$/.test(String(m.chunk))))
+  assert.equal(JSON.parse(chunks.map(m => m.chunk).join("")).item.body, body)
 })

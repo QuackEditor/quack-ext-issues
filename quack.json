@@ -3,19 +3,33 @@
   "id": "quack.issues",
   "name": "Issues & Pull Requests",
   "version": "0.1.1",
-  "description": "Browse GitHub and GitLab issues, read replies, check out pull requests and see CI results.",
+  "description": "Search, discuss and manage GitHub and GitLab issues and pull requests, track checks and merge changes.",
   "author": "QuackEditor",
   "license": "MIT",
   "categories": ["Git", "Code review", "Issues"],
   "icon": "assets/issues.png",
   "screenshots": ["assets/issue-replies-2x.png", "assets/pull-request-checks-2x.png"],
-  "api": 1,
+  "api": 11,
+  "webviews": {
+    "conversation": { "title": "Conversation", "entry": "dist/conversation.html" }
+  },
+  "statusBar": {
+    "failed": { "icon": "warning", "color": "red", "command": "conversation", "tooltip": "Failed checks on the selected request" },
+    "running": { "icon": "clock", "color": "yellow", "command": "conversation", "tooltip": "Running checks on the selected request" }
+  },
   "main": "src/main.ts",
   "views": {
     "pulls": { "title": "Pull Requests", "refreshOnFocus": true },
     "issues": { "title": "Issues", "refreshOnFocus": true }
   },
   "commands": {
+    "conversation": { "title": "Show Conversation" },
+    "newIssue": { "title": "Create Issue" },
+    "quickCreate": { "title": "Create Pull Request with Prompts" },
+    "closedIssues": { "title": "Toggle Closed Issues" },
+    "closedPulls": { "title": "Toggle Closed Pull Requests" },
+    "filterIssues": { "title": "Filter Issues" },
+    "filterPulls": { "title": "Filter Pull Requests" },
     "checkout": { "title": "Check Out Pull Request" },
     "create": { "title": "Create Pull Request" },
     "choose": { "title": "Choose Repository" },

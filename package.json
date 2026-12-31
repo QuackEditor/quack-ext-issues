@@ -1,9 +1,12 @@
 {
   "private": true,
   "scripts": {
-    "types": "tsc -p ."
+    "types": "tsc -p .",
+    "build": "tsc -p web && bun web/build.mjs"
   },
   "devDependencies": {
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.5",
     "typescript": "^7.1.2"
   }
 }
