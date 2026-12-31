@@ -1,11 +1,20 @@
 import { accounts, QuackError, storage, ui, views, webviews, type CommandContext, type WebView } from "quack"
+import { AvatarStore } from "./avatars"
 import { reason } from "./api"
 import { asPull, type Change, type Target, type Check, type WriteRequest } from "./provider"
 import { repository, signIn, type Repository } from "./repository"
 import { thread } from "./thread"
 
 type Selection = { repo: string; pull: boolean; number: number; branch?: string; from?: string; base?: string; title?: string }
-type Session = { selection: Selection; item?: Target; busy?: boolean; revision: number; key?: string; ids?: number[] }
+type Session = {
+  avatars?: AvatarStore
+  selection: Selection
+  item?: Target
+  busy?: boolean
+  revision: number
+  key?: string
+  ids?: number[]
+}
 let current: Session | undefined
 let live: WebView | undefined
 let revision = 0
@@ -74,6 +83,7 @@ async function load(ctx: CommandContext, view: WebView, s: Session) {
     if (!number) return await post(view, s, meta)
     const item = pull ? await r.provider.pull(number) : await r.provider.issue(number)
     s.item = item
+    s.avatars = new AvatarStore(r.service.account, r.provider.avatars, user)
     await post(view, s, { ...meta, item })
     await Promise.all([
       pull ? checks(ctx, view, s, r) : undefined,
@@ -203,10 +213,19 @@ export function registerConversation() {
       if (saved) await load(ctx, view, (current = current ?? session(saved)))
     },
     async onMessage(ctx, view, data) {
-      const m = data as { action: string; revision: number; change: Change; url: string; key: string; draft: string }
+      const m = data as { name?: string; action: string; revision: number; change: Change; url: string; key: string; draft: string }
       const s = current
       if (!s || !m || m.revision !== s.revision) return
       try {
+        if (m.action === "avatar" && typeof m.name === "string") {
+          const name = m.name
+          const image =
+            view.visible && s.avatars
+              ? await s.avatars.get(name, ctx.signal, async () => (await resolve(ctx, s)).provider.viewerAvatar(name))
+              : ""
+          if (current === s) await view.postMessage({ revision: s.revision, avatar: name, image })
+          return
+        }
         if (m.action === "draft") {
           if (m.key === s.key && !s.busy) {
             if (m.draft) await storage.project.set("draft:" + m.key, m.draft)

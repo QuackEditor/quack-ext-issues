@@ -1,17 +1,21 @@
 import { asPull, split, write } from "../provider"
 import type { Check, Issue, Provider, Pull, Read } from "../provider"
 
+interface Profile {
+  username: string
+  avatar_url?: string | null
+}
 interface IssueData {
   iid: number
   title: string
   description: string | null
-  author: { username: string } | null
+  author: Profile | null
   state: string
   web_url: string
   created_at: string
   labels: string[]
   user_notes_count?: number
-  assignees?: { username: string }[]
+  assignees?: Profile[]
   milestone?: { title: string; id: number }
   upvotes?: number
   downvotes?: number
@@ -19,7 +23,7 @@ interface IssueData {
 interface NoteData {
   id: number
   body: string
-  author: { username: string } | null
+  author: Profile | null
   created_at: string
   system: boolean
   internal?: boolean
@@ -83,7 +87,22 @@ const result = (v: JobData): Check["state"] => {
 
 export function gitlab(path: string, root: string, read: Read): Provider {
   const project = `/projects/${encodeURIComponent(path)}`
+  const avatars = new Map<string, string>()
+  function remember(person: Profile | null) {
+    if (person?.avatar_url) avatars.set(person.username, person.avatar_url)
+  }
+  async function load<T extends IssueData>(url: string) {
+    const { data } = await read<T>(url)
+    remember(data.author)
+    data.assignees?.forEach(remember)
+    return data
+  }
   return {
+    avatars,
+    async viewerAvatar(name) {
+      const { data } = await read<Profile>("/user")
+      if (data.username === name) return data.avatar_url ?? undefined
+    },
     branchMatches: async pr =>
       (await read<{ commit: { id: string } }>(project + "/repository/branches/" + encodeURIComponent(pr.branch))).data.commit.id ===
       pr.commit,
@@ -141,13 +160,14 @@ export function gitlab(path: string, root: string, read: Read): Provider {
       )
       return { list: data.map(issue), more }
     },
-    pull: async n => pull((await read<PullData>(`${project}/merge_requests/${n}`)).data),
-    issue: async n => issue((await read<IssueData>(`${project}/issues/${n}`)).data),
+    pull: async n => pull(await load<PullData>(`${project}/merge_requests/${n}`)),
+    issue: async n => issue(await load<IssueData>(`${project}/issues/${n}`)),
     async replies(item, page) {
       const { number, link } = item
       const { data, more } = await read<NoteData[]>(
         `${project}/${"commit" in item ? "merge_requests" : "issues"}/${number}/notes?sort=asc&order_by=created_at&per_page=100&page=${page}`,
       )
+      for (const row of data) if (!row.system) remember(row.author)
       const list = data
         .filter(v => !v.system)
         .map(v => ({

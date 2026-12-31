@@ -1,3 +1,4 @@
+import { avatars } from "./avatars"
 import { marked } from "marked"
 import purify from "dompurify"
 import { icon, type Icon } from "./icons"
@@ -15,6 +16,8 @@ type Packet = {
   idle?: boolean
   done?: string
   visible?: boolean
+  avatar?: string
+  image?: string
   selection?: { repo: string; pull: boolean; number: number; branch?: string; base?: string; title?: string; from?: string }
   user?: string
   draft?: string
@@ -148,6 +151,8 @@ function iconButton(name: Icon, label: string, fn: () => void) {
   return control
 }
 
+const pictures = avatars(name => send("avatar", { name }))
+
 function avatar(name: string) {
   const node = el("span", Array.from(name)[0]?.toUpperCase() ?? "", "avatar")
   node.setAttribute("aria-hidden", "true")
@@ -155,6 +160,7 @@ function avatar(name: string) {
   for (const c of name) hash = (hash * 31 + c.charCodeAt(0)) >>> 0
   node.style.backgroundColor = ["#8250df", "#0969da", "#bc4c00", "#0e766e", "#a83b71", "#5765b9"][hash % 6]
   if (!name) node.append(icon("person"))
+  else pictures.add(name, node)
   return node
 }
 
@@ -300,7 +306,7 @@ function entry(c: Reply | Target) {
   const head = el("div", "", "comment-head")
   const info = el("div", "", "byline")
   info.append(el("strong", c.author), " commented ", timestamp(c.created))
-  head.append(info)
+  head.append(avatar(c.author), info)
   const role = root ? "" : c.role || (c.author === state.item?.author ? "Author" : "")
   if (role) head.append(el("span", role, "role"))
   card.append(head, markdown(c.body || "*No description.*"))
@@ -315,7 +321,7 @@ function entry(c: Reply | Target) {
     )
     card.append(reactions(c))
   }
-  box.append(avatar(c.author), card)
+  box.append(card)
   return box
 }
 
@@ -546,9 +552,15 @@ function updateChecks(list: Check[], problem?: string) {
 quack.onMessage(m => {
   if (m.visible !== undefined) {
     visible = m.visible
+    pictures.setVisible(visible)
     return
   }
   if (m.revision < state.revision) return
+  if (m.avatar !== undefined) {
+    pictures.show(m.avatar, m.image ?? "")
+    return
+  }
+  if (m.reset || m.loading) pictures.clear()
   if (m.chunk !== undefined) {
     const id = m.revision + "-" + m.part
     const buffer = (pieces.get(id) ?? "") + m.chunk

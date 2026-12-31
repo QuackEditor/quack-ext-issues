@@ -73,6 +73,9 @@ export interface WriteRequest {
 }
 
 export interface Provider {
+  /** Public pictures from the loaded conversation, keyed by username. */
+  readonly avatars: ReadonlyMap<string,string>
+  viewerAvatar(name: string): Promise<string | undefined>
   branchMatches(pull: Pull): Promise<boolean>
   change(change: Change, item?: Target): Promise<WriteRequest>
   createdIssue(answer: unknown): Issue

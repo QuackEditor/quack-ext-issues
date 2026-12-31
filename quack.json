@@ -9,7 +9,7 @@
   "categories": ["Git", "Code review", "Issues"],
   "icon": "assets/issues.png",
   "screenshots": ["assets/issue-replies-2x.png", "assets/pull-request-checks-2x.png"],
-  "api": 11,
+  "api": 16,
   "webviews": {
     "conversation": { "title": "Conversation", "entry": "dist/conversation.html" }
   },
@@ -37,7 +37,7 @@
     "signOut": { "title": "Sign Out" }
   },
   "permissions": {
-    "hosts": ["api.github.com", "gitlab.com"],
+    "hosts": ["api.github.com", "avatars.githubusercontent.com", "gitlab.com"],
     "git": "checkout",
     "accounts": {
       "github": {

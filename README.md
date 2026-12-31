@@ -4,7 +4,7 @@ Search, discuss and manage GitHub and GitLab issues and pull requests in [Quack]
 
 ## Install
 
-Use Quack with extension API 11 or later. Open **Settings → Extensions**, search for **Issues & Pull Requests** and choose **Install**. Review the repository and permissions before confirming.
+Use Quack with extension API 16 or later. Open **Settings → Extensions**, search for **Issues & Pull Requests** and choose **Install**. Review the repository and permissions before confirming.
 
 To install from Git, choose **Extensions: Install from Git** and enter [`https://github.com/QuackEditor/quack-ext-issues.git`](https://github.com/QuackEditor/quack-ext-issues.git).
 
@@ -22,7 +22,8 @@ Click the magnifying glass to pick **Open**, **Closed**, **Merged** (requests on
 
 - Click **+** in a list to create an issue or pull request. Write multiline Markdown and use **Preview** before submitting. Quack saves new posts and reply drafts in project storage.
 - Reply, edit text, add reactions, close or reopen an item. Click the gear by **Assignees**, **Labels** or **Milestone** to edit it. In a narrow view, open **Details** first. Use a GitHub milestone number or GitLab milestone ID. Clear a field and save to remove its values.
-- Quack asks before sending each change. The service decides which actions your account may perform. Very long threads link to the remaining replies in the browser. The WebView uses initials and omits remote images.
+- Quack asks before sending each change. The service decides which actions your account may perform. Very long threads link to the remaining replies in the browser.
+- The conversation loads public avatar thumbnails from `avatars.githubusercontent.com` and GitLab.com uploads as they come into view. Image requests never include your login. Initials appear when an image is unavailable, including for self-hosted services and third-party avatar hosts. Images in Markdown stay blocked.
 
 ### Choose a repository
 

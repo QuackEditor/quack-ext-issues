@@ -487,3 +487,89 @@ test("preserves Unicode in a long conversation across WebView messages", async (
   assert.ok(chunks.every(m => !/[\uD800-\uDBFF]$/.test(String(m.chunk))))
   assert.equal(JSON.parse(chunks.map(m => m.chunk).join("")).item.body, body)
 })
+
+const sampleImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4z8DwHwAFAAH/VscvDQAAAABJRU5ErkJggg=="
+const picture = async (name: string) => {
+  await act("avatar", { name })
+  const last = packets().at(-1)!
+  assert.equal(last.avatar, name)
+  return last.image
+}
+
+test("loads small public avatars only on demand and never uses an account for the image", async () => {
+  signed()
+  const cdn = "https://avatars.githubusercontent.com/u/"
+  const user = (login: string, id: number) => ({ login, avatar_url: cdn + id + "?v=4" })
+  const url = hub + "/issues/17"
+  editor.respond("GET", url, { body: pull(17, { user: user("ada", 12), assignees: [user("sam", 43)], comments: 1 }) })
+  editor.respond("GET", url + "/comments?per_page=100&page=1", {
+    body: [{ ...(comment("tom", "reply") as Record<string, Json>), user: user("tom", 94) }],
+  })
+  for (const id of [12, 43, 94]) editor.respond("GET", cdn + id + "?s=80", { body: sampleImage })
+  await openItem("issues", "17")
+  assert.equal(editor.requests.length, 2)
+  for (const name of ["ada", "sam", "tom", "ada"]) assert.equal(await picture(name), sampleImage)
+  assert.equal(await picture("https://avatars.githubusercontent.com/u/123"), "")
+  assert.equal(
+    editor.requests.slice(2).map(r => [r.url, r.account]),
+    [12, 43, 94].map(n => [cdn + n + "?s=80", ""]),
+  )
+})
+
+test("keeps initials on invalid hosts and image errors and ignores stale requests", async () => {
+  signed()
+  const bad = { login: "sam", avatar_url: "https://avatars.githubusercontent.com.example.org/u/7" }
+  editor.respond("GET", hub + "/issues/4", {
+    body: pull(4, { user: bad, assignees: [{ login: "bob", avatar_url: "https://avatars.githubusercontent.com/u/5" }] }),
+  })
+  editor.respond("GET", "https://avatars.githubusercontent.com/u/5?s=80", { status: 404 })
+  await openItem("issues", "4")
+  assert.equal(await picture("sam"), "")
+  assert.equal(editor.requests.length, 1)
+  assert.equal(await picture("bob"), "")
+  const old = packets()[0]!.revision!
+  await act("refresh")
+  const count = editor.requests.length
+  await page().postMessage({ action: "avatar", name: "bob", revision: old })
+  assert.equal(editor.requests.length, count)
+})
+
+test("loads GitLab upload thumbnails and resolves the signed-in composer by name", async () => {
+  editor.setGit(status({ remotes: [{ name: "origin", server: "gitlab.com", path: "ducks/west/pond" }] }))
+  editor.signIn("gitlab", { name: "rob", server: "gitlab.com" })
+  const upload = "/uploads/-/system/user/avatar/"
+  const author = { username: "ada", avatar_url: upload + "8/a.png?v=2" }
+  editor.respond("GET", lab + "/issues/4", { body: { ...(merge(4) as Record<string, Json>), author } })
+  editor.respond("GET", "https://gitlab.com/api/v4/user", {
+    body: { username: "rob", avatar_url: "https://gitlab.com" + upload + "12/p.jpg" },
+  })
+  for (const file of ["8/a.png", "12/p.jpg"])
+    editor.respond("GET", "https://gitlab.com" + upload + file + "?width=80", { body: sampleImage })
+  await openItem("issues", "4")
+  assert.equal(await picture("ada"), sampleImage)
+  assert.equal(await picture("rob"), sampleImage)
+  await act("refresh")
+  assert.equal(await picture("rob"), sampleImage)
+  assert.equal(
+    editor.requests.map(r => r.account),
+    ["gitlab", "", "gitlab", "", "gitlab"],
+  )
+})
+
+test("keeps self-managed GitLab avatars local even with public-looking paths", async () => {
+  const server = "git.example.org"
+  editor.setGit(status({ remotes: [{ ...origin, server }] }))
+  editor.answer("Self-managed GitLab")
+  await openItem("issues", "service")
+  editor.signIn("gitlabServer", { name: "rob", server })
+  const author = { username: "ada", avatar_url: "/uploads/-/system/user/avatar/123/ada.png" }
+  editor.respond("GET", "https://git.example.org/api/v4/projects/duck%2Fpond/issues/4", {
+    body: { ...(merge(4) as Record<string, Json>), author },
+  })
+  await openItem("issues", "4")
+  assert.ok(packets().some(m => m.item))
+  const count = editor.requests.length
+  assert.equal(await picture("ada"), "")
+  assert.equal(await picture("rob"), "")
+  assert.equal(editor.requests.length, count)
+})

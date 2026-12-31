@@ -1,11 +1,15 @@
 import { asPull, split, write } from "../provider"
 import type { Check, Issue, Provider, Pull, Read, Reply } from "../provider"
 
+interface Profile {
+  login: string
+  avatar_url?: string | null
+}
 interface IssueData {
   number: number
   title: string
   body: string | null
-  user: { login: string } | null
+  user: Profile | null
   state: string
   html_url: string
   created_at: string
@@ -13,7 +17,7 @@ interface IssueData {
   pull_request?: { merged_at?: string }
   draft?: boolean
   comments?: number
-  assignees?: { login: string }[]
+  assignees?: Profile[]
   milestone?: { title: string; number: number }
   reactions?: Record<string, number>
   node_id?: string
@@ -22,7 +26,7 @@ interface CommentData {
   id?: number
   reactions?: Record<string, number>
   body: string | null
-  user: { login: string } | null
+  user: Profile | null
   author_association: string
   html_url: string
   created_at: string
@@ -102,7 +106,22 @@ export function github(path: string, root: string, read: Read): Provider {
     const { data, more } = await read<{ items: IssueData[] }>("/search/issues?q=" + encodeURIComponent(q) + "&per_page=50&page=" + page)
     return { list: data.items.filter(v => !!v.pull_request === (kind === "pr")), more }
   }
+  const avatars = new Map<string, string>()
+  function remember(person: Profile | null) {
+    if (person?.avatar_url) avatars.set(person.login, person.avatar_url)
+  }
+  async function load<T extends IssueData>(url: string) {
+    const { data } = await read<T>(url)
+    remember(data.user)
+    data.assignees?.forEach(remember)
+    return data
+  }
   return {
+    avatars,
+    async viewerAvatar(name) {
+      const { data } = await read<Profile>("/user")
+      if (data.login === name) return data.avatar_url ?? undefined
+    },
     branchMatches: async pr =>
       (await read<{ object: { sha: string } }>(repo + "/git/ref/heads/" + pr.branch.split("/").map(encodeURIComponent).join("/"))).data
         .object.sha === pr.commit,
@@ -169,10 +188,11 @@ export function github(path: string, root: string, read: Read): Provider {
       const { data, more } = await read<IssueData[]>(`${repo}/issues?state=${filter?.state ?? "open"}&per_page=50&page=${page}`)
       return { list: data.filter(v => !v.pull_request).map(issue), more } // GitHub counts pull requests as issues
     },
-    pull: async n => detail((await read<PullData>(`${repo}/pulls/${n}`)).data),
-    issue: async n => issue((await read<IssueData>(`${repo}/issues/${n}`)).data),
+    pull: async n => detail(await load<PullData>(`${repo}/pulls/${n}`)),
+    issue: async n => issue(await load<IssueData>(`${repo}/issues/${n}`)),
     async replies({ number }, page) {
       const { data, more } = await read<CommentData[]>(`${repo}/issues/${number}/comments?per_page=100&page=${page}`)
+      for (const row of data) remember(row.user)
       return { list: data.map(reply), more }
     },
     async checks({ commit }) {
