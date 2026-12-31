@@ -19,8 +19,8 @@
   },
   "main": "src/main.ts",
   "views": {
-    "pulls": { "title": "Pull Requests", "refreshOnFocus": true },
-    "issues": { "title": "Issues", "refreshOnFocus": true }
+    "pulls": { "title": "Pull Requests", "icon": "assets/git-pull-request.png", "refreshOnFocus": true },
+    "issues": { "title": "Issues", "icon": "assets/issue-opened.png", "refreshOnFocus": true }
   },
   "commands": {
     "conversation": { "title": "Show Conversation" },
