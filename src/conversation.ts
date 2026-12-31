@@ -11,6 +11,7 @@ type Session = {
   avatars?: AvatarStore
   selection: Selection
   item?: Target
+  canSignIn?: boolean
   busy?: boolean
   loadingFiles?: boolean
   revision: number
@@ -105,7 +106,8 @@ async function load(ctx: CommandContext, view: WebView, s: Session) {
     ])
   } catch (e) {
     if (ctx.signal.aborted) throw e
-    await post(view, s, { error: message(e), rateLimit: e instanceof Paused ? e.limit : undefined })
+    s.canSignIn = e instanceof Paused && e.canSignIn
+    await post(view, s, { error: message(e), canSignIn: s.canSignIn, rateLimit: e instanceof Paused ? e.limit : undefined })
   }
 }
 async function checks(ctx: CommandContext, view: WebView, s: Session, r: Repository) {
@@ -248,6 +250,21 @@ export function registerConversation() {
         if (m.action === "link" && /^https:\/\//i.test(m.url)) return await ctx.openExternal(m.url)
         const r = await resolve(ctx, s)
         if (current !== s || s.busy) return
+        if (m.action === "signIn" && s.canSignIn && r.service.account === "github") {
+          s.busy = true
+          try {
+            if (!(await accounts.current("github")) && !(await signIn(ctx, r))) return
+            if (current !== s) return
+            await load(ctx, view, (current = session(s.selection)))
+            await Promise.all([views.refresh("pulls"), views.refresh("issues")])
+          } catch (e) {
+            if (ctx.signal.aborted) throw e
+            await ui.notify(message(e))
+          } finally {
+            s.busy = false
+          }
+          return
+        }
         if (m.action === "checks" && view.visible) {
           const latest = await r.provider.pull(s.selection.number)
           if (current !== s || s.busy) return

@@ -13,6 +13,7 @@ type Packet = {
   last?: boolean
   loading?: boolean
   error?: string
+  canSignIn?: boolean
   rateLimit?: RateLimit
   idle?: boolean
   filesReady?: boolean
@@ -439,7 +440,7 @@ function mergeTools(item: Pull) {
 let retryTimer = 0
 let updateRetry: (() => void) | undefined
 
-function loadFailure(message: string, limit?: RateLimit) {
+function loadFailure(message: string, limit?: RateLimit, canSignIn?: boolean) {
   const box = el("section")
   const description = el("div", "", "muted")
   description.setAttribute("role", "alert")
@@ -481,7 +482,10 @@ function loadFailure(message: string, limit?: RateLimit) {
   } else {
     description.append(el("div", message))
   }
-  box.append(description, retry)
+  const actions = el("div", "", "line")
+  if (limit && canSignIn) actions.append(button("Sign in with GitHub", () => send("signIn"), "primary"))
+  actions.append(retry)
+  box.append(description, actions)
   main.classList.add("load-failure")
   main.replaceChildren(box)
 }
@@ -666,7 +670,7 @@ quack.onMessage(m => {
   } else if (m.error || m.idle || m.done) {
     busy = false
     main.inert = false
-    if (m.error && !state.selection) return loadFailure(m.error, m.rateLimit)
+    if (m.error && !state.selection) return loadFailure(m.error, m.rateLimit, m.canSignIn)
     notice.classList.toggle("error", !!m.error)
     notice.textContent = m.error ?? (m.done ? "Saved" : "")
     if (m.done === "new" || (m.done === "comment" && busyDraft)) {

@@ -298,6 +298,24 @@ test("keeps the original rate limit when reopening a conversation during a pause
   assert.equal(editor.requests.length, 1)
 })
 
+test("cancelling GitHub sign-in keeps the pause and signing in retries immediately", async () => {
+  editor.setGit(status())
+  const url = hub + "/issues/8"
+  editor.respond("GET", url, { status: 429, headers: { "retry-after": "600" } })
+  await openItem("issues", "8")
+  const failure = packets().at(-1)!
+  assert.equal(failure.canSignIn, true)
+  editor.answer(undefined)
+  await page().postMessage({ action: "signIn", revision: failure.revision! })
+  assert.equal(packets().at(-1), failure)
+  assert.equal(editor.requests.length, 1)
+  editor.answer("ada")
+  editor.respond("GET", url, { body: pull(8) })
+  await act("signIn")
+  assert.equal(editor.requests[1]?.account, "github")
+  assert.ok(packets().some(p => p.item && p.user === "ada"))
+})
+
 test("sends the retry deadline for HTTP 429 and leaves permission errors alone", async () => {
   signed()
   const url = hub + "/issues/9"
@@ -309,6 +327,7 @@ test("sends the retry deadline for HTTP 429 and leaves permission errors alone",
   const before = Date.now()
   await openItem("issues", "9")
   const limit = packets().at(-1)?.rateLimit as Record<string, Json>
+  assert.equal(packets().at(-1)?.canSignIn, false)
   assert.equal(limit.status, 429)
   assert.equal(limit.server, "api.github.com")
   assert.ok(typeof limit.retryAt === "number" && limit.retryAt >= before + 30000 && limit.retryAt <= Date.now() + 30000)
