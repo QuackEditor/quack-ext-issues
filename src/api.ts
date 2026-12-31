@@ -11,7 +11,7 @@ export interface Service {
 }
 
 export class Paused extends Error {
-  constructor(readonly limit: RateLimit) {
+  constructor(readonly limit: RateLimit, readonly canSignIn: boolean) {
     super(`Rate limited until ${clock(limit.retryAt)} · ${limit.server} (HTTP ${limit.status})`)
   }
 }
@@ -65,8 +65,11 @@ export function reader(service: Service, signal: AbortSignal): Read {
     const user = await accounts.current(service.account)
     const server = user?.server ?? service.server
     if (server === "") throw new QuackError("SignedOut", "Sign in first")
-    const limit = paused.get(server)
-    if (limit && Date.now() < limit.retryAt) throw new Paused(limit)
+    // Anonymous requests and individual users have separate quotas.
+    const quota = JSON.stringify([server, user?.name])
+    const canSignIn = !user && service.account === "github"
+    const limit = paused.get(quota)
+    if (limit && Date.now() < limit.retryAt) throw new Paused(limit, canSignIn)
 
     let url = `https://${server}${service.root}${path}`
     const options = { headers: { Accept: "application/json" }, signal, ...(user ? { account: service.account } : {}) }
@@ -80,8 +83,8 @@ export function reader(service: Service, signal: AbortSignal): Read {
       const at = retryAt(res, Date.now())
       if (at !== undefined) {
         const limit = { server, status: res.status, retryAt: at }
-        paused.set(server, limit)
-        throw new Paused(limit)
+        paused.set(quota, limit)
+        throw new Paused(limit, canSignIn)
       }
       // Services hide private projects instead of refusing.
       if (!user && (res.status === 401 || res.status === 403 || res.status === 404)) throw new QuackError("SignedOut", "Sign in to see private projects")
